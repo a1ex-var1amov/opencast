@@ -4,16 +4,7 @@ Roughly [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 git tags and match `Cargo.toml` plus `macos/Info.plist`. History before the
 first tag is in `git log`.
 
-## Unreleased
-
 ## 0.2.25
-
-### Changed
-- **Click Text** reads on-screen Accessibility labels (same permission as the
-  hyper key), highlights whole controls, and presses them with `AXPress`. No
-  screenshot and no Screen Recording. Caps Lock tap advances the next match
-  while the overlay is up. Screen Recording in Settings is only for attaching
-  screen text to chats.
 
 ### Added
 - **Window switcher**: hold Option-Tab for every window on this screen, Option-` for the front app, Control-Option-Tab for this Space, and Control-Option-` for the screen under the pointer. Tab moves, release focuses, Escape cancels. While it is open, W closes, M minimizes, and Q quits. Command-Tab still switches apps. Settings → General chooses Hold or Search, and Thumbnails, Icons, or Titles. The list keeps titled windows that are on screen, plus minimized ones.
@@ -27,6 +18,20 @@ first tag is in `git log`.
   display, a Wi-Fi network (asks for Location, which macOS requires for the
   network name), a schedule, a battery level. Choosing Off while a trigger
   holds keeps it off until the trigger's conditions reset.
+
+### Fixed
+- Settings opens again on macOS 27, including after a click on the Dock or taskbar icon. The window is shown first and the settings form is attached on the next turn, so the window server can composite it. Opening Settings no longer hides the app out from under that window.
+
+## Unreleased
+
+### Changed
+- **Click Text** reads on-screen Accessibility labels (same permission as the
+  hyper key), highlights whole controls, and presses them with `AXPress`. No
+  screenshot and no Screen Recording. Caps Lock tap advances the next match
+  while the overlay is up. Screen Recording in Settings is only for attaching
+  screen text to chats.
+
+### Added
 - **Hotkey conflicts**: a hotkey that macOS also uses for one of its own
   shortcuts (Spotlight, input sources, screenshots) is reported with a toast at
   launch and a line under the hotkey in Settings, which clears when you turn
@@ -159,7 +164,6 @@ first tag is in `git log`.
   Recents) keeps its order when nothing is typed.
 
 ### Fixed
-- Settings opens again on macOS 27, including after a click on the Dock or taskbar icon. The window is shown first and the settings form is attached on the next turn, so the window server can composite it. Opening Settings no longer hides the app out from under that window.
 - The launcher hotkey sometimes did nothing on the first press and opened the
   panel on the second. The engine kept its own record of whether the panel was
   up, and that record went stale whenever the panel closed without reporting
