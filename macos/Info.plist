@@ -23,9 +23,9 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.24</string>
+	<string>0.2.25</string>
 	<key>CFBundleVersion</key>
-	<string>0.2.24</string>
+	<string>0.2.25</string>
 	<key>NSLocationUsageDescription</key>
 	<string>OpenCast reads the Wi-Fi network name for Stay Awake triggers. macOS only shares it with apps allowed to use Location; OpenCast does not read your position.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

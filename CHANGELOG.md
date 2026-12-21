@@ -6,6 +6,8 @@ first tag is in `git log`.
 
 ## Unreleased
 
+## 0.2.25
+
 ### Changed
 - **Click Text** reads on-screen Accessibility labels (same permission as the
   hyper key), highlights whole controls, and presses them with `AXPress`. No
