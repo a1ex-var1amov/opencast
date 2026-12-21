@@ -15,7 +15,7 @@ Local only. The logger writes files under the home directory and keeps a ring in
 
 Settings → diagnostic logging forces `debug` while the toggle is on, including over an env filter set at launch. Turning the toggle off sets `info`.
 
-Hot ops (`search`, `listPath`, `rankActions`, `bumpUsage`, `preview`, `hidden`, `shown`, `windowTarget`, `windowGlyphs`, `debugSnapshot`, `settings`, `snippets`, `apps`, `accepting`) are recorded as `TRACE` spans, so they stay out of the file at `info`. Histograms are recorded either way, which is how p95 exists without debug logging.
+Hot ops (`search`, `listPath`, `rankActions`, `bumpUsage`, `preview`, `hidden`, `shown`, `windowTarget`, `windowGlyphs`, `debugSnapshot`, `settings`, `snippets`, `apps`, `accepting`, `awake`) are recorded as `TRACE` spans, so they stay out of the file at `info`. Histograms are recorded either way, which is how p95 exists without debug logging.
 
 A sample over its budget logs a warning.
 

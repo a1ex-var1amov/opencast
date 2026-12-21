@@ -228,6 +228,157 @@ check(HotkeyChord.canonical(keyCode: 49, carbonModifiers: 0x100) != HotkeyChord.
 check(HotkeyChord.canonical(keyCode: 999, carbonModifiers: 0) == nil, "an unknown key code is not compared")
 check(HotkeyChord.canonical(keyCode: 123, carbonModifiers: 0x21A00) == nil,
       "a Globe-key tiling shortcut is not mistaken for Ctrl+Alt+Shift+Left")
+check(HotkeyChord.canonical("Alt+`") == "alt+backquote", "a backtick chord is the backquote key")
+check(HotkeyChord.canonical("Alt+grave") == HotkeyChord.canonical("Alt+`"), "grave and backtick are one key")
+check(HotkeyChord.matches("Alt+Tab", keyCode: 48, modifierBits: 1 << 19), "Alt+Tab matches option-tab")
+check(HotkeyChord.matches("Alt+`", keyCode: 50, modifierBits: 1 << 19), "Alt+backtick matches option-backquote")
+check(HotkeyChord.matches("Ctrl+Alt+Tab", keyCode: 48, modifierBits: (1 << 18) | (1 << 19)),
+      "Ctrl+Alt+Tab matches control-option-tab")
+check(!HotkeyChord.matches("Alt+Tab", keyCode: 48, modifierBits: (1 << 19) | (1 << 17)),
+      "shift makes it a different chord")
+check(HotkeyChord.modifierBits(of: "Ctrl+Alt+Tab") == (1 << 18) | (1 << 19),
+      "release watches the chord's own modifiers")
+
+// MARK: - Window switcher
+
+func win(_ id: UInt32, _ pid: Int32, space: UInt64? = 1, screen: Int? = 0, minimized: Bool = false,
+         hidden: Bool = false, layer: Int = 0, rank: Int) -> SwitchWindow {
+    SwitchWindow(id: id, pid: pid, title: "w\(id)", space: space, screen: screen,
+                 minimized: minimized, hidden: hidden, layer: layer, rank: rank)
+}
+
+let ours: Int32 = 99
+let front: Int32 = 7
+let base = SwitchFilter(set: .all, frontPid: front, activeSpace: 1, pointerScreen: 0, ourPid: ours)
+let pile = [
+    win(1, front, rank: 0),
+    win(2, 8, rank: 1),
+    win(3, ours, rank: 2),
+    win(4, front, space: nil, screen: nil, minimized: true, rank: 3),
+    win(5, 8, layer: 25, rank: 4),
+    win(6, 8, space: 2, screen: 1, hidden: true, rank: 5),
+    win(7, front, space: 1, screen: 0, rank: 6),
+]
+
+let all = Switcher.visible(pile, base)
+check(all.map(\.id) == [1, 2, 4, 6, 7], "all keeps ordinary windows in front-to-back order")
+check(!all.contains { $0.pid == ours }, "OpenCast's own windows are dropped")
+check(!all.contains { $0.layer != 0 }, "the menu bar and overlays are dropped")
+check(all.contains { $0.id == 4 }, "a minimized window with no known screen stays in all")
+
+var app = base
+app.set = .app
+check(Switcher.visible(pile, app).map(\.id) == [1, 4, 7], "app keeps the front app, including a minimized window")
+
+var space = base
+space.set = .space
+check(Switcher.visible(pile, space).map(\.id) == [1, 2, 7], "space drops a window whose space is unknown or elsewhere")
+
+var screen = base
+screen.set = .screen
+check(Switcher.visible(pile, screen).map(\.id) == [1, 2, 7], "screen drops a window whose screen is unknown")
+check(!Switcher.visible(pile, screen).contains { $0.id == 4 }, "a minimized window with no screen is left out of screen")
+
+check(Switcher.visible([], base).isEmpty, "no windows is an empty result")
+let strip = SwitchWindow(id: 20, pid: front, title: "", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 1440, height: 30)
+check(!Switcher.worthShowing(strip), "a menu-bar strip is not a window")
+let dot = SwitchWindow(id: 21, pid: front, title: "", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 64, height: 64)
+check(!Switcher.worthShowing(dot), "a status dot is not a window")
+let placeholder = SwitchWindow(id: 22, pid: front, title: "", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 500, height: 500)
+check(!Switcher.worthShowing(placeholder), "an empty square placeholder is not a window")
+let real = SwitchWindow(id: 23, pid: front, title: "Downloads", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 900, height: 600)
+check(Switcher.worthShowing(real), "a titled window is shown")
+let docked = SwitchWindow(id: 24, pid: front, title: "Notes", space: nil, screen: nil, minimized: true, hidden: false, layer: 0, rank: 0, width: 0, height: 0, onscreen: false)
+check(Switcher.worthShowing(docked), "a minimized window stays even with no size")
+let blank = SwitchWindow(id: 25, pid: front, title: "", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 900, height: 700)
+check(!Switcher.worthShowing(blank), "an untitled window is not a window")
+let bar = SwitchWindow(id: 26, pid: front, title: "", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 1476, height: 89)
+check(!Switcher.worthShowing(bar), "a browser toolbar strip is not a window")
+let desktop = SwitchWindow(id: 27, pid: front, title: "Desktop", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 1440, height: 1084, app: "Finder")
+check(!Switcher.worthShowing(desktop), "the Finder desktop is not a window")
+let autofill = SwitchWindow(id: 28, pid: front, title: "Passwords", space: 1, screen: 0, minimized: false, hidden: false, layer: 0, rank: 0, width: 312, height: 237, app: "AutoFill")
+check(!Switcher.worthShowing(autofill), "a password popover is not a window")
+let offscreen = SwitchWindow(id: 29, pid: front, title: "Spotify Premium", space: 2, screen: 1, minimized: false, hidden: false, layer: 0, rank: 0, width: 1440, height: 948, onscreen: false)
+check(!Switcher.worthShowing(offscreen), "a window on another Space is not on this screen")
+check(!Switcher.visible([strip, dot, placeholder, real], base).map(\.id).contains(20), "the switcher list drops menu-bar strips")
+check(Switcher.startIndex(count: 0) == 0, "an empty list has nowhere to start")
+check(Switcher.startIndex(count: 1) == 0, "one window is highlighted itself")
+check(Switcher.startIndex(count: 5) == 1, "the highlight starts on the previous window")
+
+check(Switcher.columns(style: "thumbnails", count: 9) == 4, "thumbnails wrap at four columns")
+check(Switcher.columns(style: "thumbnails", count: 2) == 2, "a short thumbnail list does not pad out to four columns")
+check(Switcher.columns(style: "icons", count: 9) == 9, "icons are a single row")
+check(Switcher.columns(style: "titles", count: 9) == 1, "titles are one column")
+check(Switcher.move(count: 5, columns: 4, from: 4, step: .next) == 0, "next wraps")
+check(Switcher.move(count: 5, columns: 4, from: 0, step: .previous) == 4, "previous wraps")
+check(Switcher.move(count: 6, columns: 4, from: 1, step: .down) == 5, "down moves by a row")
+check(Switcher.move(count: 6, columns: 4, from: 5, step: .up) == 1, "up moves by a row")
+check(Switcher.move(count: 3, columns: 3, from: 1, step: .down) == 1, "up and down on one row stay put")
+check(Switcher.move(count: 0, columns: 4, from: 0, step: .next) == 0, "an empty list does not move")
+
+let minimized = win(4, front, space: nil, screen: nil, minimized: true, rank: 0)
+check(Switcher.badge(minimized, activeSpace: 1) == "Minimized", "minimized is the badge when there is no picture")
+let hidden = win(6, 8, space: 2, screen: 1, hidden: true, rank: 0)
+check(Switcher.badge(hidden, activeSpace: 1) == "Hidden", "hidden wins over another space")
+let elsewhere = win(2, 8, space: 2, screen: 1, rank: 0)
+check(Switcher.badge(elsewhere, activeSpace: 1) == "Space", "another space is badged")
+check(Switcher.badge(win(1, front, rank: 0), activeSpace: 1) == nil, "the current space has no badge")
+
+let alt: UInt64 = 1 << 19
+let chords: [(String, SwitchSet)] = [("Alt+Tab", .all), ("Alt+`", .app), ("Ctrl+Alt+Tab", .space)]
+check(Switcher.action(showing: false, holdBits: 0, keyDown: true, keyCode: 48, modifierBits: alt, shift: false, chords: chords) == .begin(.all),
+      "Alt+Tab opens every window")
+check(Switcher.action(showing: false, holdBits: 0, keyDown: true, keyCode: 50, modifierBits: alt, shift: false, chords: chords) == .begin(.app),
+      "Alt+backtick opens this app")
+check(Switcher.action(showing: false, holdBits: 0, keyDown: false, keyCode: 48, modifierBits: alt, shift: false, chords: chords) == .pass,
+      "key-up does not open the switcher")
+check(Switcher.action(showing: false, holdBits: 0, keyDown: true, keyCode: 13, modifierBits: 0, shift: false, chords: chords) == .pass,
+      "W does nothing until the overlay is up")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 48, modifierBits: alt, shift: true, chords: chords) == .move(.previous),
+      "Shift-Tab moves back")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 124, modifierBits: alt, shift: false, chords: chords) == .move(.right),
+      "Right moves by cell")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 13, modifierBits: alt, shift: false, chords: chords) == .close, "W closes")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 46, modifierBits: alt, shift: false, chords: chords) == .minimize, "M minimizes")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 12, modifierBits: alt, shift: false, chords: chords) == .quit, "Q quits")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 53, modifierBits: alt, shift: false, chords: chords) == .cancel, "Escape cancels")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 0, modifierBits: alt, shift: false, chords: chords) == .swallow,
+      "other keys do not reach the front app")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: false, keyCode: 0, modifierBits: alt, shift: false, chords: chords) == .pass,
+      "holding the modifiers keeps the overlay up")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: false, keyCode: 0, modifierBits: 0, shift: false, chords: chords) == .commit,
+      "releasing the modifiers focuses")
+let cmd: UInt64 = 1 << 20
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 48, modifierBits: alt | cmd, shift: false, chords: chords) == .yield,
+      "Cmd+Tab is left to the system app switcher")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 13, modifierBits: alt | cmd, shift: false, chords: chords) == .yield,
+      "a command shortcut is not swallowed")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 48, modifierBits: cmd, shift: false, chords: chords) == .yield,
+      "Cmd+Tab after Option is already up still reaches the system")
+check(Switcher.action(showing: true, holdBits: alt, keyDown: true, keyCode: 0, modifierBits: 0, shift: false, chords: chords) == .commit,
+      "a key after the hold modifiers are up focuses instead of being swallowed")
+check(Switcher.clampIndex(count: 4, selected: 2) == 2, "closing a window leaves the highlight on the next one")
+check(Switcher.clampIndex(count: 4, selected: 4) == 3, "closing the last window lands on the new last")
+check(Switcher.clampIndex(count: 0, selected: 0) == 0, "closing the only window leaves an empty list")
+
+// MARK: - Mode mark
+
+check(ModeMarks.mark(clicking: false, listId: nil, listTitle: nil, listIcon: nil)
+      == ModeMark(word: "Apps", symbol: "square.grid.2x2"), "the root search is Apps")
+check(ModeMarks.mark(clicking: true, listId: nil, listTitle: nil, listIcon: nil)
+      == ModeMark(word: "Click", symbol: "viewfinder"), "Click Text is Click")
+check(ModeMarks.mark(clicking: false, listId: "local:arrange-window", listTitle: "Arrange Window", listIcon: "macwindow")
+      == ModeMark(word: "Arrange", symbol: "rectangle.split.2x1"), "Arrange has its own mark")
+check(ModeMarks.mark(clicking: false, listId: "local:windows", listTitle: "Windows", listIcon: "macwindow")
+      == ModeMark(word: "Windows", symbol: "macwindow"), "the window list is Windows")
+check(ModeMarks.mark(clicking: false, listId: "local:stay-awake", listTitle: "Stay Awake", listIcon: "cup.and.saucer.fill")
+      == ModeMark(word: "Stay Awake", symbol: "cup.and.saucer.fill"), "another list keeps its title and symbol")
+check(ModeMarks.mark(clicking: false, listId: "local:spotify", listTitle: "Spotify", listIcon: "fileicon:/Applications/Spotify.app").symbol == nil,
+      "a picture icon is not drawn as a symbol")
+check(ModeMarks.mark(clicking: false, listId: "local:notes", listTitle: "Notes", listIcon: "📝").symbol == nil,
+      "an emoji icon is not drawn as a symbol")
+check(ModeMarks.mark(clicking: false, listId: "local:empty", listTitle: "", listIcon: "").word == "List",
+      "a list with no title still has a word")
 
 // MARK: - Menu bar tint / click policy (Tahoe dark bar + GG visibility)
 

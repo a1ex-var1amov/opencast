@@ -26,6 +26,10 @@
 	<string>0.2.24</string>
 	<key>CFBundleVersion</key>
 	<string>0.2.24</string>
+	<key>NSLocationUsageDescription</key>
+	<string>OpenCast reads the Wi-Fi network name for Stay Awake triggers. macOS only shares it with apps allowed to use Location; OpenCast does not read your position.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>OpenCast reads the Wi-Fi network name for Stay Awake triggers. macOS only shares it with apps allowed to use Location; OpenCast does not read your position.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>OpenCast listens only while you dictate into the search field or chat.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -41,7 +45,7 @@
 	<key>NSRemindersUsageDescription</key>
 	<string>OpenCast lists, adds and completes your reminders from the launcher.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>OpenCast reads the screen to find the text you typed.</string>
+	<string>OpenCast takes window pictures for the switcher and can attach the screen to a chat.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

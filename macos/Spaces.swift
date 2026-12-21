@@ -128,6 +128,26 @@ enum Spaces {
         return out
     }
 
+    /// CG window id → the space's ManagedSpaceID. A window SkyLight does not list has no entry.
+    static func spaceByWindow() -> [UInt32: UInt64] {
+        guard let c = cid(), let fn = sym(sky, "SLSCopyWindowsWithOptionsAndTags", FnWindowsInSpace.self) else { return [:] }
+        var out: [UInt32: UInt64] = [:]
+        for space in rawSpaces() {
+            let id64 = (space["id64"] as? NSNumber)?.uint64Value ?? 0
+            let mid = (space["ManagedSpaceID"] as? NSNumber)?.uint64Value ?? id64
+            guard id64 != 0 else { continue }
+            var setTags: UInt64 = 0
+            var clearTags: UInt64 = 0
+            let list = fn(UInt32(bitPattern: c), 0, [NSNumber(value: id64)] as CFArray, 0x7, &setTags, &clearTags)?
+                .takeRetainedValue() as? [NSNumber]
+            for n in list ?? [] { out[n.uint32Value] = mid }
+        }
+        return out
+    }
+
+    /// The CG window id of an AX window, when Accessibility can name it.
+    static func windowNumber(_ window: AXUIElement) -> UInt32? { windowID(window) }
+
     // MARK: switching
 
     /// Move the view `steps` spaces left (<0) or right (>0).

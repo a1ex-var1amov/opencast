@@ -692,7 +692,7 @@ pub async fn run_command(id: String, args: Vec<String>, ctx: ExecContext) -> Exe
                 Err(e) => err(format!("{e:#}")),
             }
         }
-        Plan::StayAwake(mode) => ExecResult::StayAwake { mode: mode.to_string() },
+        Plan::StayAwake(mode) => ExecResult::StayAwake { mode },
         Plan::FillQuery(query) => ExecResult::Query { query },
         Plan::RunSelected => ExecResult::RunSelected,
         Plan::DoEscape => ExecResult::DoEscape,

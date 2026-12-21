@@ -103,6 +103,7 @@ and asks for the rest. Each one is only needed by the features listed:
 | Screen Recording | Click Text, attaching screen text to a chat |
 | Calendars | My Schedule, the next-meeting row |
 | Microphone + Speech Recognition | dictation |
+| Location | Stay Awake triggers on a Wi-Fi network (macOS hides the network name without it; OpenCast does not read your position) |
 
 Window moves go through the Accessibility API directly (no AppleScript, no
 subprocess), so a snap takes milliseconds.
@@ -207,6 +208,14 @@ hotkey = "Ctrl+Alt+C"
 
 **Remember Layout** asks which apps to keep before saving, and **Restore
 Layout** places each app as soon as its first window appears.
+
+**Window switcher.** Hold Option-Tab for every window, Option-` for the front
+app, Control-Option-Tab for this Space, and Control-Option-` for the screen
+under the pointer. Tab or Shift-Tab moves, release focuses, Escape cancels.
+W closes, M minimizes, Q quits. Command-Tab still switches apps. Settings → General → Windows chooses Hold or
+Search, Thumbnails, Icons, or Titles, and the four chords. The same keys live
+in `[window_switcher]`. Search opens the list in the launcher instead of the
+overlay.
 
 `hyperkey = true` in `[general]` turns Caps Lock into a hyper key (restart
 OpenCast to apply): held, it adds ⌃⌥⌘⇧ to whatever you press, so `Hyper+K`
@@ -508,6 +517,19 @@ as is):
   `[focus]` apps and closes tabs on `[focus] domains` in Safari and
   Chrome-family browsers for 25 minutes (or the minutes you type, with an
   optional goal). The footer and a menu bar item show the time left.
+- **Stay Awake**: keeps the Mac from sleeping. Pick Indefinite, 30 minutes,
+  1 hour or 3 hours from the menu bar or the command, or type `awake 45m`,
+  `awake until 18:30`, `awake while Zoom`. A session survives a restart of
+  OpenCast. **Keep Display On** holds the screen too; **Appear Active** nudges
+  the pointer after two minutes without input so chat apps do not show you as
+  away. **Lid Closed** (Settings → Stay Awake, one administrator prompt) keeps
+  a session awake with the lid shut while on power; Sleep in the Apple menu
+  does nothing while that is on, and a force-quit leaves it on until the next
+  launch. `[stay_awake] battery_floor` stops everything on a low battery.
+  Triggers (Settings → Stay Awake, or `[[stay_awake.triggers]]`) start it by
+  themselves: while an app runs, on the power adapter, with an external
+  display, on a Wi-Fi network, on a schedule, above a battery level. Off while
+  a trigger holds keeps it off until the trigger's conditions reset.
 - **Notes Editor**: a notes window with search and autosave. Return on a note
   in the launcher opens it there; ⌘K → Paste pastes it. ⌘⇧P floats it above
   other windows, ⌘⇧M previews Markdown, ⌘⇧O pops the note out as a floating

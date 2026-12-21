@@ -480,6 +480,31 @@ enum WindowManager {
         return (value as? Bool) ?? false
     }
 
+    /// Standard windows of one app, for the switcher. A hung app returns within the AX timeout.
+    static func switcherWindows(pid: pid_t) -> [(element: AXUIElement, title: String, minimized: Bool, frame: Rect?)] {
+        allWindows(pid: pid).map { w in (w, title(of: w), isMinimized(w), frame(of: w)) }
+    }
+
+    /// Unminimize and raise. The caller activates the app.
+    static func focusWindow(_ window: AXUIElement) {
+        let w = timed(window)
+        AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+    }
+
+    static func closeWindow(_ window: AXUIElement) {
+        var button: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(timed(window), kAXCloseButtonAttribute as CFString, &button) == .success,
+              let button, let element = axElement(button)
+        else { return }
+        AXUIElementPerformAction(element, kAXPressAction as CFString)
+    }
+
+    static func minimizeWindow(_ window: AXUIElement) {
+        AXUIElementSetAttributeValue(timed(window), kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+    }
+
     private static func center(of r: Rect) -> CGPoint {
         CGPoint(x: r.x + r.w / 2, y: r.y + r.h / 2)
     }

@@ -7,6 +7,7 @@
 
 pub mod alfred;
 pub mod apps;
+pub mod awake;
 pub mod bookmarks;
 pub mod calc;
 pub mod chats;

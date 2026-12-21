@@ -31,7 +31,41 @@ enum HotkeyChord {
         }
         let names = ["command": "cmd", "super": "cmd", "option": "alt", "control": "ctrl"]
         let mods = Set(parts.flatMap { $0 == "hyper" ? ["ctrl", "alt", "shift", "cmd"] : [names[$0] ?? $0] })
-        return (mods.sorted() + [key]).joined(separator: "+")
+        return (mods.sorted() + [keyAlias(key)]).joined(separator: "+")
+    }
+
+    /// `` ` ``, `grave` and `backquote` are the same key. The event path reports `backquote`.
+    static func keyAlias(_ key: String) -> String {
+        switch key {
+        case "`", "grave", "backquote": "backquote"
+        default: key
+        }
+    }
+
+    /// NSEvent / CGEvent modifier bits: command 20, shift 17, option 19, control 18.
+    static func modifierBits(of spec: String) -> UInt64 {
+        let parts = Set(canonical(spec).split(separator: "+").map(String.init))
+        var bits: UInt64 = 0
+        if parts.contains("cmd") { bits |= 1 << 20 }
+        if parts.contains("shift") { bits |= 1 << 17 }
+        if parts.contains("alt") { bits |= 1 << 19 }
+        if parts.contains("ctrl") { bits |= 1 << 18 }
+        return bits
+    }
+
+    /// The config chord and a key-down (key code + modifier bits) are the same keys.
+    static func matches(_ spec: String, keyCode: UInt16, modifierBits: UInt64) -> Bool {
+        guard let event = canonical(keyCode: Int(keyCode), carbonModifiers: carbonMask(modifierBits)) else { return false }
+        return event == canonical(spec)
+    }
+
+    private static func carbonMask(_ bits: UInt64) -> Int {
+        var mask = 0
+        if bits & (1 << 20) != 0 { mask |= 0x100 }
+        if bits & (1 << 17) != 0 { mask |= 0x200 }
+        if bits & (1 << 19) != 0 { mask |= 0x800 }
+        if bits & (1 << 18) != 0 { mask |= 0x1000 }
+        return mask
     }
 
     /// The same form for a macOS shortcut: virtual key code and Carbon modifier mask.

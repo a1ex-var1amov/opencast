@@ -68,6 +68,12 @@ pub struct Config {
     /// Spotify Web API search (`search = "list"`) vs deep-link (`"open"`).
     #[serde(default)]
     pub spotify: SpotifyConfig,
+    /// Stay Awake switches and triggers.
+    #[serde(default)]
+    pub stay_awake: crate::awake::StayAwakeConfig,
+    /// Window switcher: hold-to-focus, or the same windows in the launcher.
+    #[serde(default)]
+    pub window_switcher: WindowSwitcherConfig,
     /// Problems with `include` files (missing, invalid); shown as warnings.
     #[serde(skip)]
     pub include_warnings: Vec<String>,
@@ -90,6 +96,161 @@ pub struct SpotifyConfig {
 
 fn default_spotify_search() -> String {
     "open".into()
+}
+
+/// `[window_switcher]`. An unknown `open` or `style` falls back to the default
+/// and is reported by [`WindowSwitcherConfig::problems`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowSwitcherConfig {
+    /// `hold` (overlay, release to focus) or `search` (the launcher list).
+    #[serde(default = "default_switch_open")]
+    pub open: String,
+    /// `thumbnails`, `icons`, or `titles`.
+    #[serde(default = "default_switch_style")]
+    pub style: String,
+    #[serde(default = "default_switch_all")]
+    pub all: String,
+    #[serde(default = "default_switch_app")]
+    pub app: String,
+    #[serde(default = "default_switch_space")]
+    pub space: String,
+    #[serde(default = "default_switch_screen")]
+    pub screen: String,
+}
+
+fn default_switch_open() -> String {
+    "hold".into()
+}
+fn default_switch_style() -> String {
+    "thumbnails".into()
+}
+fn default_switch_all() -> String {
+    "Alt+Tab".into()
+}
+fn default_switch_app() -> String {
+    "Alt+`".into()
+}
+fn default_switch_space() -> String {
+    "Ctrl+Alt+Tab".into()
+}
+fn default_switch_screen() -> String {
+    "Ctrl+Alt+`".into()
+}
+
+impl Default for WindowSwitcherConfig {
+    fn default() -> Self {
+        Self {
+            open: default_switch_open(),
+            style: default_switch_style(),
+            all: default_switch_all(),
+            app: default_switch_app(),
+            space: default_switch_space(),
+            screen: default_switch_screen(),
+        }
+    }
+}
+
+impl WindowSwitcherConfig {
+    /// `hold` or `search`. Anything else is `hold`.
+    pub fn open_mode(&self) -> &'static str {
+        match self.open.trim().to_ascii_lowercase().as_str() {
+            "search" => "search",
+            _ => "hold",
+        }
+    }
+
+    /// `thumbnails`, `icons`, or `titles`. Anything else is `thumbnails`.
+    pub fn style_mode(&self) -> &'static str {
+        match self.style.trim().to_ascii_lowercase().as_str() {
+            "icons" => "icons",
+            "titles" => "titles",
+            _ => "thumbnails",
+        }
+    }
+
+    /// The four chords, in `all`, `app`, `space`, `screen` order. A chord that
+    /// is not a hotkey, that is the launcher hotkey, or that repeats an earlier
+    /// one is empty: the launcher keeps the key and that shortcut does not fire.
+    pub fn bindings(&self, launcher: &str) -> [String; 4] {
+        let mut seen = std::collections::HashSet::new();
+        if let Some(k) = crate::keymap::normalize_hotkey(launcher) {
+            seen.insert(k);
+        }
+        let mut out = std::array::from_fn(|_| String::new());
+        for (i, raw) in [&self.all, &self.app, &self.space, &self.screen]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(key) = crate::keymap::normalize_hotkey(raw) else {
+                continue;
+            };
+            if !seen.insert(key) {
+                continue;
+            }
+            out[i] = raw.trim().to_string();
+        }
+        out
+    }
+
+    /// What the panel reads: the resolved open and style, and the chords that fire.
+    pub fn panel_json(&self, launcher: &str) -> serde_json::Value {
+        let b = self.bindings(launcher);
+        serde_json::json!({
+            "open": self.open_mode(),
+            "style": self.style_mode(),
+            "all": b[0], "app": b[1], "space": b[2], "screen": b[3],
+        })
+    }
+
+    pub fn problems(&self, launcher: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let open = self.open.trim().to_ascii_lowercase();
+        if !open.is_empty() && open != "hold" && open != "search" {
+            out.push(format!(
+                "window_switcher open = \"{}\" is not hold or search; using hold",
+                self.open.trim()
+            ));
+        }
+        let style = self.style.trim().to_ascii_lowercase();
+        if !style.is_empty() && style != "thumbnails" && style != "icons" && style != "titles" {
+            out.push(format!(
+                "window_switcher style = \"{}\" is not thumbnails, icons, or titles; using thumbnails",
+                self.style.trim()
+            ));
+        }
+        let launcher_key = crate::keymap::normalize_hotkey(launcher);
+        let mut seen: Vec<(String, &'static str)> = Vec::new();
+        for (name, raw) in [
+            ("all", &self.all),
+            ("app", &self.app),
+            ("space", &self.space),
+            ("screen", &self.screen),
+        ] {
+            let shown = raw.trim();
+            let Some(key) = crate::keymap::normalize_hotkey(raw) else {
+                if !shown.is_empty() {
+                    out.push(format!(
+                        "window_switcher {name} = \"{shown}\" is not a hotkey, so it is skipped"
+                    ));
+                }
+                continue;
+            };
+            if launcher_key.as_deref() == Some(key.as_str()) {
+                out.push(format!(
+                    "window_switcher {name} = \"{shown}\" is the launcher hotkey, so that shortcut is skipped"
+                ));
+                continue;
+            }
+            if let Some((_, earlier)) = seen.iter().find(|(k, _)| k == &key) {
+                out.push(format!(
+                    "window_switcher {name} = \"{shown}\" uses the same keys as {earlier}, so it is skipped"
+                ));
+                continue;
+            }
+            seen.push((key, name));
+        }
+        out
+    }
 }
 
 impl SpotifyConfig {
@@ -1002,35 +1163,89 @@ pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Replace or insert `key = "value"` under `[general]` in `config.toml`,
 /// keeping comments and formatting (toml_edit).
 pub fn set_general_key(dir: &Path, key: &str, value: &str) -> Result<()> {
+    set_key(dir, "general", key, value)
+}
+
+/// The same for a key under another top-level table (`[stay_awake]`).
+pub fn set_key(dir: &Path, table: &str, key: &str, value: &str) -> Result<()> {
     let _timing = crate::telemetry::Guard::new("config.write", 100);
     anyhow::ensure!(
-        key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+        [table, key]
+            .iter()
+            .all(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')),
         "bad config key"
     );
     let path = dir.join("config.toml");
     let src = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let updated = set_general_key_in(&src, key, value)?;
-    // One key changed: the file can only grow by a line. Never write anything else.
+    let updated = set_key_in(&src, table, key, value)?;
+    // One key changed: the file can only grow by a line (and a table header). Never write anything else.
     anyhow::ensure!(
-        updated.len() <= src.len() + key.len() + 2 * value.len() + 64,
+        updated.len() <= src.len() + table.len() + key.len() + 2 * value.len() + 64,
         "refusing to rewrite config.toml (unexpected growth)"
     );
+    // `[general]` keeps its old behaviour: a write there may be what repairs a broken file.
+    if table != "general" {
+        Config::parse(&updated).with_context(|| format!("`{key} = {value}` makes config.toml invalid"))?;
+    }
     replace_file(&path, updated.as_bytes())?;
     Ok(())
 }
 
+#[cfg(test)]
 fn set_general_key_in(src: &str, key: &str, value: &str) -> Result<String> {
+    set_key_in(src, "general", key, value)
+}
+
+fn set_key_in(src: &str, table: &str, key: &str, value: &str) -> Result<String> {
     use toml_edit::{Document, Item, Table};
     let mut doc: Document = src.parse().context("config.toml is not valid TOML")?;
-    if !doc.contains_key("general") {
+    if !doc.contains_key(table) {
         let mut t = Table::new();
         t.set_implicit(false);
-        doc.insert("general", Item::Table(t));
+        doc.insert(table, Item::Table(t));
     }
-    let general = doc["general"]
+    let section = doc[table]
         .as_table_mut()
-        .ok_or_else(|| anyhow::anyhow!("[general] is not a table"))?;
-    general[key] = Item::Value(value_for(value));
+        .ok_or_else(|| anyhow::anyhow!("[{table}] is not a table"))?;
+    section[key] = Item::Value(value_for(value));
+    Ok(doc.to_string())
+}
+
+/// Replace every `[[stay_awake.triggers]]` entry (the Settings pane saves the whole list).
+pub fn set_awake_triggers(dir: &Path, triggers: &[crate::awake::Trigger]) -> Result<()> {
+    let _timing = crate::telemetry::Guard::new("config.write", 100);
+    let path = dir.join("config.toml");
+    let src = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let updated = set_awake_triggers_in(&src, triggers)?;
+    let cfg = Config::parse(&updated).context("the triggers make config.toml invalid")?;
+    anyhow::ensure!(
+        cfg.stay_awake.triggers == triggers,
+        "the triggers did not survive the write"
+    );
+    replace_file(&path, updated.as_bytes())
+}
+
+fn set_awake_triggers_in(src: &str, triggers: &[crate::awake::Trigger]) -> Result<String> {
+    use toml_edit::{ArrayOfTables, Document, Item, Table};
+    let mut doc: Document = src.parse().context("config.toml is not valid TOML")?;
+    if !doc.contains_key("stay_awake") {
+        let mut t = Table::new();
+        t.set_implicit(false);
+        doc.insert("stay_awake", Item::Table(t));
+    }
+    let section = doc["stay_awake"]
+        .as_table_mut()
+        .ok_or_else(|| anyhow::anyhow!("[stay_awake] is not a table"))?;
+    let mut rows = ArrayOfTables::new();
+    for t in triggers {
+        // serde decides which keys a trigger writes; toml_edit only places them.
+        let row: Document = toml::to_string(t)?.parse()?;
+        rows.push(row.as_table().clone());
+    }
+    section.remove("triggers");
+    if !rows.is_empty() {
+        section.insert("triggers", Item::ArrayOfTables(rows));
+    }
     Ok(doc.to_string())
 }
 
@@ -1944,6 +2159,121 @@ mod tests {
         assert!(dir.path().join("scripts/uuid.sh").exists());
         assert!(dir.path().join("scripts/recent-branches.sh").exists());
         assert_eq!(cfg.scripts_dir(dir.path()), dir.path().join("scripts"));
+    }
+
+    #[test]
+    fn window_switcher_defaults_when_the_section_is_absent() {
+        let cfg = Config::parse("[general]\nhotkey = \"Alt+Space\"\n").unwrap();
+        assert_eq!(cfg.window_switcher.open_mode(), "hold");
+        assert_eq!(cfg.window_switcher.style_mode(), "thumbnails");
+        assert_eq!(
+            cfg.window_switcher.bindings("Alt+Space"),
+            [
+                "Alt+Tab".to_string(),
+                "Alt+`".to_string(),
+                "Ctrl+Alt+Tab".to_string(),
+                "Ctrl+Alt+`".to_string(),
+            ]
+        );
+        assert!(cfg.window_switcher.problems("Alt+Space").is_empty());
+    }
+
+    #[test]
+    fn window_switcher_unknown_values_fall_back_and_warn() {
+        let cfg = Config::parse("[window_switcher]\nopen = \"nope\"\nstyle = \"huge\"\n").unwrap();
+        assert_eq!(cfg.window_switcher.open_mode(), "hold");
+        assert_eq!(cfg.window_switcher.style_mode(), "thumbnails");
+        let problems = cfg.window_switcher.problems("Alt+Space");
+        assert!(
+            problems.iter().any(|p| p.contains("open") && p.contains("hold")),
+            "{problems:?}"
+        );
+        assert!(
+            problems.iter().any(|p| p.contains("style") && p.contains("thumbnails")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn window_switcher_skips_the_launcher_hotkey_and_a_repeated_chord() {
+        let cfg = Config::parse(
+            "[window_switcher]\nall = \"Alt+Space\"\napp = \"Alt+Tab\"\nspace = \"Alt+Tab\"\nscreen = \"not a key+\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.window_switcher.bindings("Alt+Space"),
+            [String::new(), "Alt+Tab".to_string(), String::new(), String::new()]
+        );
+        let problems = cfg.window_switcher.problems("Alt+Space");
+        assert!(problems.iter().any(|p| p.contains("launcher hotkey")), "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("same keys as app")), "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("not a hotkey")), "{problems:?}");
+    }
+
+    #[test]
+    fn window_switcher_settings_round_trip_keeps_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "# top comment\n[general]\nhotkey = \"Alt+Space\" # keep me\n").unwrap();
+        set_key(dir.path(), "window_switcher", "open", "search").unwrap();
+        set_key(dir.path(), "window_switcher", "style", "titles").unwrap();
+        let src = std::fs::read_to_string(&path).unwrap();
+        assert!(src.contains("# top comment") && src.contains("# keep me"), "{src}");
+        let cfg = Config::load_from(&path).unwrap();
+        assert_eq!(cfg.window_switcher.open_mode(), "search");
+        assert_eq!(cfg.window_switcher.style_mode(), "titles");
+        assert_eq!(unknown_keys(&src), Vec::<String>::new());
+        set_key(dir.path(), "window_switcher", "style", "icons").unwrap();
+        let cfg = Config::load_from(&path).unwrap();
+        assert_eq!(cfg.window_switcher.style_mode(), "icons");
+        assert_eq!(cfg.window_switcher.open_mode(), "search");
+    }
+
+    #[test]
+    fn stay_awake_switches_and_triggers_are_written_in_place() {
+        use crate::awake::Trigger;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "# top comment\n[general]\nhotkey = \"Alt+Space\" # keep me\n").unwrap();
+        set_key(dir.path(), "stay_awake", "keep_display", "true").unwrap();
+        set_key(dir.path(), "stay_awake", "battery_floor", "20").unwrap();
+        assert!(set_key(dir.path(), "stay_awake", "battery_floor", "lots").is_err());
+        assert!(set_key(dir.path(), "stay awake", "lid", "true").is_err());
+        let triggers = vec![
+            Trigger {
+                name: "Docked".into(),
+                power: true,
+                external_display: true,
+                ..Default::default()
+            },
+            Trigger {
+                name: "Work \"hours\"".into(),
+                app: Some("Zoom".into()),
+                wifi: Some("Office".into()),
+                days: vec!["mon".into(), "fri".into()],
+                from: Some("09:00".into()),
+                to: Some("18:00".into()),
+                battery_above: Some(30),
+                ..Default::default()
+            },
+        ];
+        set_awake_triggers(dir.path(), &triggers).unwrap();
+        // Saving again replaces the list rather than appending to it.
+        set_awake_triggers(dir.path(), &triggers[..1]).unwrap();
+        set_awake_triggers(dir.path(), &triggers).unwrap();
+        let src = std::fs::read_to_string(&path).unwrap();
+        assert!(src.contains("# top comment") && src.contains("# keep me"), "{src}");
+        assert!(
+            !src.contains("power = false"),
+            "a trigger writes only what it sets:\n{src}"
+        );
+        let cfg = Config::load_from(&path).unwrap();
+        assert!(cfg.stay_awake.keep_display && cfg.stay_awake.battery_floor == 20);
+        assert_eq!(cfg.stay_awake.triggers, triggers);
+        assert_eq!(unknown_keys(&src), Vec::<String>::new());
+        set_awake_triggers(dir.path(), &[]).unwrap();
+        let cfg = Config::load_from(&path).unwrap();
+        assert!(cfg.stay_awake.triggers.is_empty() && cfg.stay_awake.keep_display);
     }
 
     #[test]

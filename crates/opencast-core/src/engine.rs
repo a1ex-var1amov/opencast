@@ -887,8 +887,8 @@ pub enum Plan {
     SetTheme(&'static str),
     /// Write `presentation` to config and tell the panel to apply it.
     SetPresentation(&'static str),
-    /// Prevent idle sleep: `off`, `indefinite`, `30m`, `1h`, `3h`.
-    StayAwake(&'static str),
+    /// Start a Stay Awake session with this end as typed (`45m`, `until 18:30`, `while Zoom`).
+    StayAwake(String),
     /// Keep the panel open and set the search field.
     FillQuery(String),
     /// Copy snippet text (shell pastes when possible).
@@ -1212,6 +1212,8 @@ impl Engine {
         // Two presets can want the same key; the one named first gets it, and the
         // other command ends up keyless. Say so.
         warnings.extend(config.all_hotkeys_and_clashes().1);
+        warnings.extend(config.stay_awake.problems());
+        warnings.extend(config.window_switcher.problems(&config.general.hotkey));
         let theme = match config.load_theme(&config_dir) {
             Ok(t) => t,
             Err(e) => {
@@ -2458,6 +2460,21 @@ impl Engine {
                 },
             );
         }
+        if let Some((end, title)) = crate::awake::row(q) {
+            out.insert(
+                0,
+                Command {
+                    id: format!("awake:{end}"),
+                    title,
+                    subtitle: Some("Stay Awake".into()),
+                    icon: Some("☕️".into()),
+                    kind: CommandKind::Builtin,
+                    arguments: vec![],
+                    hotkey: None,
+                    keywords: vec![],
+                },
+            );
+        }
         if let Some(word) = take_prefix(&ql, WORD_PREFIXES[1].0) {
             out.insert(
                 0,
@@ -2989,6 +3006,9 @@ impl Engine {
             let (lang, text) = rest.split_once('\u{1f}').unwrap_or(("", rest));
             return Ok(self.translate_plan(text, Some(lang).filter(|l| !l.is_empty())));
         }
+        if let Some(end) = id.strip_prefix("awake:") {
+            return Ok(Plan::StayAwake(end.to_string()));
+        }
         if let Some(word) = id.strip_prefix("define:") {
             return Ok(Plan::UiArgs {
                 action: "define",
@@ -3296,9 +3316,10 @@ impl Engine {
 
 /// One row per typed prefix, in the order OpenCast Keys shows them.
 fn prefix_commands() -> Vec<Command> {
-    let tables: [&[(&str, &str)]; 8] = [
+    let tables: [&[(&str, &str)]; 9] = [
         WORD_PREFIXES,
         TRANSLATE_PREFIXES,
+        crate::awake::PREFIXES,
         crate::bookmarks::PREFIXES,
         crate::recents::PREFIXES,
         crate::history::PREFIXES,
@@ -4652,6 +4673,13 @@ steps = ["ai:nope"]
             Plan::Ui("panel-position-menu")
         );
         assert_eq!(e.plan("builtin:stay-awake", &[]).unwrap(), Plan::Ui("stay-awake-menu"));
+        let row = &e.search("Awake while Zoom", 5)[0];
+        assert_eq!(
+            (row.id.as_str(), row.title.as_str()),
+            ("awake:while Zoom", "Stay awake while Zoom is running")
+        );
+        assert_eq!(e.plan(&row.id, &[]).unwrap(), Plan::StayAwake("while Zoom".into()));
+        assert!(e.search("awake soon", 5).iter().all(|c| !c.id.starts_with("awake:")));
         assert_eq!(e.search("OpenCast Keys", 3)[0].id, "builtin:shortcuts");
         assert_eq!(e.search("App Menu Shortcuts", 3)[0].id, "builtin:cheat-sheet");
         assert!(e

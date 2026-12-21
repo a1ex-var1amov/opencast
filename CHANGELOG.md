@@ -14,6 +14,17 @@ first tag is in `git log`.
   screen text to chats.
 
 ### Added
+- **Window switcher**: hold Option-Tab for every window on this screen, Option-` for the front app, Control-Option-Tab for this Space, and Control-Option-` for the screen under the pointer. Tab moves, release focuses, Escape cancels. While it is open, W closes, M minimizes, and Q quits. Command-Tab still switches apps. Settings → General chooses Hold or Search, and Thumbnails, Icons, or Titles. The list keeps titled windows that are on screen, plus minimized ones.
+- **Lid Closed**: Stay Awake can keep a session running with the lid shut. Settings → Stay Awake asks once for an administrator password, then runs only `pmset disablesleep`. Sleep in the Apple menu does nothing while it is on. Quitting OpenCast turns it off. A force-quit leaves it on until the next launch.
+- **Stay Awake sessions and triggers**: type `awake 45m`, `awake until 18:30`
+  or `awake while Zoom` for a custom end. A session now survives a restart of
+  OpenCast. Keep Display On holds the screen as well as the Mac, Appear Active
+  nudges the pointer after two minutes without input, and `battery_floor`
+  stops everything on a low battery. Triggers in the new Settings → Stay Awake
+  pane start it by themselves: an app running, the power adapter, an external
+  display, a Wi-Fi network (asks for Location, which macOS requires for the
+  network name), a schedule, a battery level. Choosing Off while a trigger
+  holds keeps it off until the trigger's conditions reset.
 - **Hotkey conflicts**: a hotkey that macOS also uses for one of its own
   shortcuts (Spotlight, input sources, screenshots) is reported with a toast at
   launch and a line under the hotkey in Settings, which clears when you turn
@@ -146,6 +157,7 @@ first tag is in `git log`.
   Recents) keeps its order when nothing is typed.
 
 ### Fixed
+- Settings opens again on macOS 27, including after a click on the Dock or taskbar icon. The window is shown first and the settings form is attached on the next turn, so the window server can composite it. Opening Settings no longer hides the app out from under that window.
 - The launcher hotkey sometimes did nothing on the first press and opened the
   panel on the second. The engine kept its own record of whether the panel was
   up, and that record went stale whenever the panel closed without reporting

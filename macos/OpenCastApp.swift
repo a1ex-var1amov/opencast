@@ -621,7 +621,7 @@ final class Model {
         "visible \(launcher?.isVisible == true), key \(launcher?.isKeyWindow == true), app active \(NSApp.isActive), hidden \(NSApp.isHidden)"
     }
 
-    func hide(fromBlur: Bool = false) {
+    func hide(fromBlur: Bool = false, keepingApp: Bool = false) {
         // ExecResult hide is applied after the seek event. Leave the overlay up.
         if clicking || seekScan != nil { return }
         guard !hiding else { return }
@@ -640,7 +640,7 @@ final class Model {
             if !fromBlur, NSApp.isActive, openedFromInside || previousApp?.activate() != true {
                 other.makeKey()
             }
-        } else {
+        } else if !keepingApp {
             NSApp.hide(nil)
         }
     }
@@ -1436,16 +1436,13 @@ final class Model {
             presentation = mode
             noteContentChanged()
             flash("Panel Position: \(mode.capitalized)", error: false, thenHide: false)
-        case .stayAwake(let mode):
-            StayAwakeController.shared.apply(mode)
-            let label: String = switch mode {
-            case "indefinite": "Indefinite"
-            case "30m": "30 minutes"
-            case "1h": "1 hour"
-            case "3h": "3 hours"
-            default: "Off"
+        case .stayAwake(let command):
+            let awake = StayAwakeController.shared
+            if let error = awake.evaluate(set: command) {
+                flash(error, error: true, thenHide: false)
+            } else {
+                flash("Stay Awake: \(awake.summary)", error: false, thenHide: false)
             }
-            flash("Stay Awake: \(label)", error: false, thenHide: false)
         case .runSelected:
             activate(selected)
         case .doEscape:
@@ -1490,6 +1487,8 @@ final class Model {
                 }
                 DragSnap.shared.setEnabled(drag)
                 WindowGlyphs.reset()
+                StayAwakeController.shared.configure(raw["stayAwake"] as? [String: Any] ?? [:])
+                WindowSwitcher.shared.configure(raw["windowSwitcher"] as? [String: Any] ?? [:])
                 if let f = raw["focus"] as? [String: Any] {
                     Model.shared.focusApps = f["apps"] as? [String] ?? []
                     Model.shared.focusMinutes = f["minutes"] as? Int ?? 25
@@ -1864,8 +1863,25 @@ final class Model {
             let done = loaded
             await MainActor.run {
                 for (k, v) in done { Model.shared.imageIcons[k] = v }
+                Model.shared.thumbTick += 1
             }
         }
+    }
+
+    /// Window pictures arrived after the list opened. Same selection, new icons.
+    func updateWindowIcons(_ paths: [String: String]) {
+        guard case .list(let command, var items, let filter) = mode, command.id == "local:windows" else { return }
+        var changed = false
+        for i in items.indices {
+            guard let path = paths[items[i].arg] else { continue }
+            imageIcons[path] = nil
+            items[i].icon = path
+            changed = true
+        }
+        guard changed else { return }
+        mode = .list(command: command, items: items, filter: filter)
+        loadImageIcons(items)
+        noteContentChanged()
     }
 
     static func isImageIcon(_ icon: String) -> Bool {
@@ -2037,7 +2053,9 @@ final class Model {
         let first = args.first ?? ""
         switch action {
         case "settings":
-            hide()
+            // Keep the app unhidden. NSApp.hide here races the settings window
+            // and the window server drops it.
+            hide(keepingApp: true)
             SettingsWindowController.shared.show()
         case "debug":
             hide()
@@ -2604,7 +2622,7 @@ final class Model {
             ),
             ListItem(
                 title: "Allow Accessibility",
-                subtitle: "Window management, paste, snippets, selection",
+                subtitle: "Window management, the window switcher, paste, snippets, selection",
                 icon: "lock.shield",
                 arg: "1"
             ),
@@ -2763,17 +2781,35 @@ final class Model {
 
     /// Stay Awake: Off / Indefinite / 30m / 1h / 3h.
     func showStayAwakeMenu() {
-        let choices: [(String, String)] = [
-            ("off", "Off"),
-            ("indefinite", "Indefinite"),
-            ("30m", "30m"),
-            ("1h", "1h"),
-            ("3h", "3h"),
-        ]
-        let items = choices.map { ListItem(title: $0.1, subtitle: nil, icon: "cup.and.saucer.fill", arg: $0.0) }
+        let awake = StayAwakeController.shared
+        var rows: [(title: String, subtitle: String?, run: () -> Void)] = StayAwakeController.presets.map { preset in
+            (preset.title, nil, { self.apply(.stayAwake(preset.command)) })
+        }
+        if awake.desired.system || awake.desired.held { rows[0].subtitle = "Now: \(awake.summary)" }
+        rows.append(("Custom…", "awake 45m · awake until 18:30 · awake while Zoom", { self.apply(.query("awake ")) }))
+        for option in StayAwakeController.switches {
+            if option.key == "lid", !awake.lidSetup {
+                rows.append(("Lid Closed…", "One-time setup in Settings", {
+                    SettingsWindowController.shared.show(tab: .awake)
+                }))
+                continue
+            }
+            rows.append((
+                "\(option.title): \(awake.bool(option.key) ? "On" : "Off")", "Applies to every session and trigger",
+                {
+                    awake.toggle(option.key)
+                    self.showStayAwakeMenu()
+                }
+            ))
+        }
+        if awake.desired.held {
+            rows.append(("Resume Triggers", "A trigger is off until its conditions reset", { self.apply(.stayAwake("resume")) }))
+        }
+        rows.append(("Triggers…", "Start Stay Awake by itself", { SettingsWindowController.shared.show(tab: .awake) }))
+        let items = rows.map { ListItem(title: $0.title, subtitle: $0.subtitle, icon: "cup.and.saucer.fill", arg: $0.title) }
         showLocalList(id: "stay-awake", title: "Stay Awake", icon: "cup.and.saucer.fill", items: items) { i in
-            guard choices.indices.contains(i) else { return }
-            self.apply(.stayAwake(choices[i].0))
+            guard rows.indices.contains(i) else { return }
+            rows[i].run()
         }
     }
 
@@ -3560,13 +3596,19 @@ final class Model {
 
     /// Last trust we observed. A mid-session revocation toasts; the first sample does not.
     private var axTrusted: Bool?
+    private var screenCapture: Bool?
 
     func noteAccessibilityTrust() {
         let now = WindowManager.accessibilityTrusted
+        let capture = PermissionAccess.screenRecordingWorks()
         if axTrusted == true, !now {
             permissionToast("Window commands", needs: "Accessibility")
         }
+        if axTrusted != now { WindowSwitcher.shared.noteTrust() }
+        if screenCapture != true, capture { WindowSwitcher.shared.noteCapture() }
+        if axTrusted != now || screenCapture != capture { SettingsState.shared.permissionTick += 1 }
         axTrusted = now
+        screenCapture = capture
     }
 
     /// One permission toast: Return opens Settings → Permissions (N-3).

@@ -21,7 +21,9 @@ macOS first; `crates/opencast-core` must stay portable (no platform UI deps).
   (window command geometry: gaps, cycling, displays, custom commands; the
   panel asks it via the `windowTarget` op), `pipeline.rs` (`[[pipelines]]`
   steps and text transforms; FFI `exec::run_pipeline` runs them),
-  `webtext.rs` (HTML → text for page context). Providers
+  `webtext.rs` (HTML → text for page context), `awake.rs` (Stay Awake rules:
+ `decide` turns `[stay_awake]`, the saved session and the panel's facts into
+ what to hold; `macos/StayAwake.swift` only gathers facts and applies it). Providers
   support tool calling (`ToolSpec`, `ToolCall`, `ChatEvent::ToolCalls`) in
   all three wire formats.
 - **Integrations** (`config::INTEGRATIONS`): a named bridge to one app's own

@@ -55,6 +55,17 @@ drag_snap = false               # drag a window to an edge/corner to snap (⌥ =
 # which command was left without a key.
 window_hotkeys = "rectangle"
 
+# Window switcher. Hold the shortcut, Tab to move, release to focus. Search
+# opens the same windows in the launcher instead. Settings → General → Windows
+# edits open and style. An absent section means these defaults.
+# [window_switcher]
+# open = "hold"                 # hold | search
+# style = "thumbnails"          # thumbnails | icons | titles
+# all = "Alt+Tab"               # every window
+# app = "Alt+`"                 # windows of the front app
+# space = "Ctrl+Alt+Tab"        # the active Space
+# screen = "Ctrl+Alt+`"         # the screen under the pointer
+
 # App integrations: bridges to one app's own controls, rather than system-wide
 # keys. "auto" turns one on when its app is installed; "off" drops every
 # integration and its commands; or name them ("spotify", "auto, -spotify").
@@ -409,6 +420,37 @@ apps = ["Slack", "Messages", "Mail", "Discord", "Telegram", "WhatsApp"]
 minutes = 25
 domains = ["x.com", "twitter.com", "reddit.com", "facebook.com", "instagram.com", "tiktok.com", "news.ycombinator.com"]
 menu_bar = true                 # countdown in the menu bar while a session runs
+
+# Stay Awake: start a session from the menu bar, the "Stay Awake" command, or
+# by typing `awake 45m`, `awake until 18:30`, `awake while Zoom`. The switches
+# apply to every session and every trigger. Settings → Stay Awake edits all of
+# this.
+# A trigger keeps the Mac awake while ALL of its conditions hold:
+#   app = "Zoom"              an app with that name or bundle id is running
+#   power = true              the power adapter is connected
+#   external_display = true   a display other than the built-in one is attached
+#   wifi = "Office"           that network is joined (needs Location permission)
+#   days / from / to          a schedule; `from` later than `to` runs past
+#                             midnight, no days means every day
+#   battery_above = 30        battery is above that percent
+
+# [stay_awake]
+# keep_display = false          # keep the display on too
+# lid = false                   # pmset disablesleep while a session is on; needs the Settings setup
+# lid_on_battery = false        # also when unplugged
+# appear_active = false         # nudge the pointer when idle so chat apps do not show "away"
+# battery_floor = 0             # on battery below this percent nothing runs; 0 = off
+#
+# [[stay_awake.triggers]]
+# name = "Docked"
+# power = true
+# external_display = true
+#
+# [[stay_awake.triggers]]
+# name = "Work hours"
+# days = ["mon", "tue", "wed", "thu", "fri"]
+# from = "09:00"
+# to = "18:00"
 
 # ---------------------------------------------------------------------------
 # Pipelines: text through several steps, shown as one command.

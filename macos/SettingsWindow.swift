@@ -17,33 +17,77 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
 
+    var isOpen: Bool { window?.isVisible == true }
+
     func show(tab: SettingsTab? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
         SettingsPresentation.prepareApp()
 
         if let tab { SettingsState.shared.tab = tab }
-        if window == nil {
-            let w = SettingsKeyWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 680, height: 540),
-                styleMask: [.titled, .closable, .miniaturizable],
-                backing: .buffered,
-                defer: false
-            )
-            w.title = "OpenCast Settings"
-            w.isReleasedWhenClosed = false
-            w.delegate = self
-            w.contentView = NSHostingView(rootView: SettingsView(state: SettingsState.shared))
-            w.center()
-            window = w
-        }
-        // Show first — a blocked Engine.call in load() must not prevent opening.
-        // Island panels (level 25) stay up on Tahoe when the status item is
-        // clicked; hide them or Settings opens behind / never becomes key.
+        let w = window ?? makeWindow()
+        window = w
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        place(w)
+        // Show the window before SwiftUI is attached. Hosting the settings form
+        // during the first order-front stalls the window server on macOS 27, and
+        // the window never composites. The form goes in on the next turn.
+        // Island panels stay up when the status item is clicked; order them out
+        // or Settings opens behind them. A launcher hide can also land at the
+        // end of this turn, so present again after the form is attached.
         let islands = NSApp.windows.filter { $0 is IslandPanel }
-        SettingsPresentation.present(window!, hiding: islands)
-        SettingsState.shared.load()
-        NSLog("opencast: settings window shown (key=%@ visible=%@)",
-              "\(window?.isKeyWindow == true)", "\(window?.isVisible == true)")
+        SettingsPresentation.present(w, hiding: islands)
+        DispatchQueue.main.async {
+            WindowSwitcher.shared.dismiss()
+            guard let window = self.window else { return }
+            self.attachContent(window)
+            self.place(window)
+            SettingsPresentation.prepareApp()
+            let islands = NSApp.windows.filter { $0 is IslandPanel }
+            SettingsPresentation.present(window, hiding: islands)
+            SettingsState.shared.load()
+        }
+    }
+
+    private func makeWindow() -> NSWindow {
+        let w = SettingsKeyWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 680, height: 540),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        w.title = "OpenCast Settings"
+        w.isReleasedWhenClosed = false
+        w.isOpaque = true
+        w.backgroundColor = .windowBackgroundColor
+        w.alphaValue = 1
+        w.delegate = self
+        w.contentMinSize = NSSize(width: 680, height: 540)
+        // A plain view for the first order-front. attachContent replaces it.
+        w.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 680, height: 540))
+        return w
+    }
+
+    private func attachContent(_ window: NSWindow) {
+        if window.contentView is NSHostingView<SettingsView> { return }
+        let host = NSHostingView(rootView: SettingsView(state: SettingsState.shared))
+        // Default sizing follows the SwiftUI ideal size, which a ScrollView
+        // reports as nothing. Keep the frame place() set.
+        if #available(macOS 13.0, *) { host.sizingOptions = [] }
+        window.contentView = host
+    }
+
+    /// Where the pointer is. `center()` uses the menu-bar screen, which may be
+    /// the other display, and a collapsed frame stays off-screen forever.
+    private func place(_ window: NSWindow) {
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return }
+        let size = NSSize(width: 680, height: 540)
+        window.setFrame(NSRect(
+            x: visible.midX - size.width / 2,
+            y: visible.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        ), display: true)
     }
 
     /// Coming back from System Settings: a shortcut turned off there should clear its warning here.
@@ -62,12 +106,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general = "General", ai = "AI", extensions = "Extensions", permissions = "Permissions", about = "About"
+    case general = "General", ai = "AI", awake = "Stay Awake", extensions = "Extensions"
+    case permissions = "Permissions", about = "About"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .general: "gearshape"
         case .ai: "sparkles"
+        case .awake: "cup.and.saucer"
         case .extensions: "puzzlepiece.extension"
         case .permissions: "lock.shield"
         case .about: "info.circle"
@@ -98,6 +144,7 @@ final class SettingsState {
 
     var tab: SettingsTab = .general
     var general: [String: Any] = [:]
+    var windowSwitcher: [String: Any] = [:]
     var providers: [ProviderRow] = []
     var snippets: [SnippetRow] = []
     var mcp: [McpServerRow] = []
@@ -184,6 +231,7 @@ final class SettingsState {
         // and Settings toggles stuck on defaults.
         let r = Engine.call(["op": "configGet"])
         general = r["general"] as? [String: Any] ?? [:]
+        windowSwitcher = r["windowSwitcher"] as? [String: Any] ?? [:]
         providers = (r["providers"] as? [[String: Any]] ?? []).map {
             ProviderRow(
                 id: $0["id"] as? String ?? "",
@@ -230,6 +278,19 @@ final class SettingsState {
             Model.shared.refreshSettings()
             SnippetExpander.shared.reload()
         }
+    }
+
+    func switcher(_ key: String, fallback: String) -> String {
+        let value = (windowSwitcher[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? fallback : value
+    }
+
+    /// Writes `[window_switcher]`. The shortcuts stay in the config file.
+    func setSwitcher(_ key: String, _ value: String) {
+        windowSwitcher[key] = value
+        let r = Engine.call(["op": "configSet", "table": "window_switcher", "key": key, "value": value])
+        status = (r["error"] as? String) ?? (r["text"] as? String ?? "Saved")
+        Task { @MainActor in Model.shared.refreshSettings() }
     }
 
     /// Open config.toml; `--goto` only when Cursor/VS Code is the default .toml handler (P8-5).
@@ -444,6 +505,7 @@ struct SettingsView: View {
                     switch state.tab {
                     case .general: GeneralPane(state: state)
                     case .ai: AIPane(state: state)
+                    case .awake: StayAwakePane(state: state)
                     case .extensions: ExtensionsPane(state: state)
                     case .permissions: PermissionsPane(state: state)
                     case .about: AboutPane(state: state)
@@ -574,6 +636,31 @@ private struct GeneralPane: View {
                 Text("Caps Lock becomes ⌃⌥⌘⇧ when held; tap opens the launcher. Restart to apply.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+        }
+        PaneSection(title: "Windows") {
+            Picker("Open", selection: Binding(
+                get: { state.switcher("open", fallback: "hold") },
+                set: { state.setSwitcher("open", $0) }
+            )) {
+                Text("Hold").tag("hold")
+                Text("Search").tag("search")
+            }
+            .pickerStyle(.radioGroup)
+            Picker("Style", selection: Binding(
+                get: { state.switcher("style", fallback: "thumbnails") },
+                set: { state.setSwitcher("style", $0) }
+            )) {
+                Text("Thumbnails").tag("thumbnails")
+                Text("Icons").tag("icons")
+                Text("Titles").tag("titles")
+            }
+            .pickerStyle(.radioGroup)
+            ChordField(title: "Every window", keyName: "all", fallback: "Alt+Tab", state: state)
+            ChordField(title: "Front app", keyName: "app", fallback: "Alt+`", state: state)
+            ChordField(title: "Active Space", keyName: "space", fallback: "Ctrl+Alt+Tab", state: state)
+            ChordField(title: "Screen under the pointer", keyName: "screen", fallback: "Ctrl+Alt+`", state: state)
+            Text("Hold the shortcut, Tab to move, release to focus. Command+Tab still switches apps. W closes, M minimizes, Q quits, Escape cancels. Return in a field saves it. A chord that matches the launcher hotkey is skipped.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         PaneSection(title: "Snippets") {
             VStack(alignment: .leading, spacing: 2) {
@@ -864,14 +951,14 @@ private struct PermissionsPane: View {
                 .foregroundStyle(.secondary)
             PermissionRow(
                 title: "Accessibility",
-                detail: "Window management, Click Text, AI on selected text, paste, snippets, menu search, hyper key",
+                detail: "Window management, the window switcher, Click Text, AI on selected text, paste, snippets, menu search, hyper key",
                 granted: PermissionAccess.accessibilityWorks(),
                 pane: "Privacy_Accessibility",
                 request: { allow("Accessibility", title: "Accessibility", prompt: promptAccessibility) }
             )
             PermissionRow(
                 title: "Screen Recording",
-                detail: "Attaching screen text to chats.",
+                detail: "Window pictures in the switcher, and attaching the screen to a chat.",
                 granted: PermissionAccess.screenRecordingWorks(),
                 pane: "Privacy_ScreenCapture",
                 request: { allow("ScreenCapture", title: "Screen Recording") { _ = CGRequestScreenCaptureAccess() } }
@@ -914,6 +1001,13 @@ private struct PermissionsPane: View {
                 }
             )
             PermissionRow(
+                title: "Location",
+                detail: "Stay Awake triggers on a Wi-Fi network: macOS hides the network name without it",
+                granted: StayAwakeController.shared.locationGranted,
+                pane: "Privacy_LocationServices",
+                request: { StayAwakeController.shared.requestLocation() }
+            )
+            PermissionRow(
                 title: "Automation",
                 detail: "macOS asks per browser the first time Ask About Page runs.",
                 granted: nil,
@@ -935,6 +1029,8 @@ private struct PermissionsPane: View {
             state.permissionNote = "\(title) still belongs to an older OpenCast. Switch that row off and back on."
         }
         prompt()
+        WindowSwitcher.shared.noteTrust()
+        WindowSwitcher.shared.noteCapture()
         state.permissionTick += 1
     }
 
@@ -969,6 +1065,8 @@ private struct PermissionsPane: View {
         } else {
             state.permissionNote = "Checked this build."
         }
+        WindowSwitcher.shared.noteTrust()
+        WindowSwitcher.shared.noteCapture()
         state.permissionTick += 1
     }
 
@@ -1081,4 +1179,24 @@ private struct AboutPane: View {
     }
 
     @AppStorage(Diagnostics.key) private var diagnostics = false
+}
+
+/// One window-switcher chord. Return writes `[window_switcher]`.
+private struct ChordField: View {
+    var title: String
+    var keyName: String
+    var fallback: String
+    @Bindable var state: SettingsState
+    @State private var text = ""
+
+    var body: some View {
+        HStack {
+            Text(title).frame(width: 180, alignment: .leading)
+            TextField(fallback, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 180)
+                .onSubmit { state.setSwitcher(keyName, text.trimmingCharacters(in: .whitespaces)) }
+        }
+        .onAppear { text = state.switcher(keyName, fallback: fallback) }
+    }
 }

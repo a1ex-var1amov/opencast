@@ -16,6 +16,8 @@ pub type Callback = extern "C" fn(*const c_char);
 
 static CALLBACK: Mutex<Option<Callback>> = Mutex::new(None);
 static ENGINE: OnceLock<Mutex<std::sync::Arc<Engine>>> = OnceLock::new();
+/// The Stay Awake session, read from `stay-awake.json` on first use.
+static AWAKE: Mutex<Option<opencast_core::awake::State>> = Mutex::new(None);
 static STREAMS: LazyLock<Mutex<HashMap<String, JoinHandle<()>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 pub fn runtime() -> &'static Runtime {
     static RT: OnceLock<Runtime> = OnceLock::new();
@@ -264,6 +266,7 @@ fn handle(request: &str) -> String {
                     "snippets": e.config.snippets.iter().map(|s| serde_json::json!({
                         "keyword": s.keyword, "text": s.text,
                     })).collect::<Vec<_>>(),
+                    "windowSwitcher": e.config.window_switcher.panel_json(&g.hotkey),
                     "configDir": e.config_dir.display().to_string(),
                     "version": env!("CARGO_PKG_VERSION"),
                     "synced": opencast_core::sync::is_enabled(&e.config_dir),
@@ -295,8 +298,58 @@ fn handle(request: &str) -> String {
                     Some(other) => other.to_string(),
                     None => String::new(),
                 };
+                // `[general]` unless the panel names one of the tables it may write.
+                let table = match v.get("table").and_then(|x| x.as_str()) {
+                    Some("stay_awake") => "stay_awake",
+                    Some("window_switcher") => "window_switcher",
+                    _ => "general",
+                };
                 let dir = with_engine(|e| e.config_dir.clone());
-                match opencast_core::config::set_general_key(&dir, key, &value) {
+                match opencast_core::config::set_key(&dir, table, key, &value) {
+                    Ok(()) => serde_json::json!({ "text": crate::exec::reload() }).to_string(),
+                    Err(e) => serde_json::json!({ "error": format!("{e:#}") }).to_string(),
+                }
+            }
+            // The sudoers line for lid-closed mode. The name is checked here; the panel only writes the result.
+            "lidRule" => {
+                let user = v.get("user").and_then(|x| x.as_str()).unwrap_or("");
+                match opencast_core::awake::sudoers_rule(user) {
+                    Some(rule) => serde_json::json!({ "rule": rule }).to_string(),
+                    None => serde_json::json!({ "error": "that user name cannot go in sudoers" }).to_string(),
+                }
+            }
+            // Stay Awake: the panel sends what it sees (and a session command, if any)
+            // and gets back what should be held on.
+            "awake" => {
+                use opencast_core::awake;
+                let facts: awake::Facts =
+                    serde_json::from_value(v.get("facts").cloned().unwrap_or_default()).unwrap_or_default();
+                let (cfg, dir) = with_engine(|e| (e.config.stay_awake.clone(), e.config_dir.clone()));
+                let mut saved = opencast_core::lock::mutex(&AWAKE);
+                let state = saved.get_or_insert_with(|| awake::load(&dir));
+                let before = state.clone();
+                let error = v
+                    .get("set")
+                    .and_then(|x| x.as_str())
+                    .and_then(|what| awake::set(&cfg, state, &facts, what).err());
+                let desired = awake::decide(&cfg, state, &facts);
+                if *state != before {
+                    awake::save(&dir, state);
+                }
+                let mut out = serde_json::to_value(&desired).unwrap_or_default();
+                if let Some(e) = error {
+                    out["error"] = e.into();
+                }
+                out.to_string()
+            }
+            "awakeTriggers" => {
+                let triggers: Result<Vec<opencast_core::awake::Trigger>, _> =
+                    serde_json::from_value(v.get("triggers").cloned().unwrap_or_default());
+                let dir = with_engine(|e| e.config_dir.clone());
+                match triggers
+                    .map_err(anyhow::Error::from)
+                    .and_then(|t| opencast_core::config::set_awake_triggers(&dir, &t))
+                {
                     Ok(()) => serde_json::json!({ "text": crate::exec::reload() }).to_string(),
                     Err(e) => serde_json::json!({ "error": format!("{e:#}") }).to_string(),
                 }

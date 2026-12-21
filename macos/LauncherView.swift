@@ -125,6 +125,7 @@ struct LauncherView: View {
 
     private var field: some View {
         HStack(spacing: 10) {
+            modeMarkView
             TextField(
                 "",
                 text: Binding(
@@ -151,6 +152,7 @@ struct LauncherView: View {
             .focused($focused)
             .accessibilityLabel(fieldPrompt)
             .autocorrectionDisabled()
+            .layoutPriority(1)
             // Tahoe: Return in the field does not always reach the NSEvent monitor.
             .onSubmit { model.activate(model.selected) }
             if model.dictating {
@@ -169,9 +171,37 @@ struct LauncherView: View {
         .frame(height: model.fieldChrome)
     }
 
+    /// Symbol and word in front of the field. The field's height, type size, and padding stay put.
+    private var modeMark: ModeMark {
+        if model.clicking { return ModeMarks.mark(clicking: true, listId: nil, listTitle: nil, listIcon: nil) }
+        if case .list(let command, _, _) = model.mode {
+            return ModeMarks.mark(clicking: false, listId: command.id, listTitle: command.title, listIcon: command.icon)
+        }
+        return ModeMarks.mark(clicking: false, listId: nil, listTitle: nil, listIcon: nil)
+    }
+
+    private var modeMarkView: some View {
+        let mark = modeMark
+        return HStack(spacing: 5) {
+            if let symbol = mark.symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+            }
+            Text(mark.word)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(Theme.secondary(scheme))
+        .frame(maxWidth: 120, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mark.word)
+    }
+
     private var fieldPrompt: String {
         if model.clicking { return "Type what you see…" }
-        if case .list(let command, _, _) = model.mode { return "\(command.title) — filter…" }
+        if model.isListMode { return "Filter…" }
         return "Search apps and commands, or ask AI…"
     }
 

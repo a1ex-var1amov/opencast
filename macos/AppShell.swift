@@ -144,6 +144,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Dock and taskbar clicks. With no visible window, open the launcher.
+    /// If Settings is already up, bring that back instead of covering it.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            DispatchQueue.main.async {
+                if SettingsWindowController.shared.isOpen {
+                    SettingsWindowController.shared.show()
+                } else {
+                    Model.shared.show()
+                }
+            }
+        }
+        return true
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated {
             for url in urls {
@@ -155,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
             StayAwakeController.shared.shutdown()
+            WindowSwitcher.shared.shutdown()
             ClipboardHistory.shared.shutdown()
         }
         // Undo the Caps Lock remap (hyper key) and anything else that outlives us.
