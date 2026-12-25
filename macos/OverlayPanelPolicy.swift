@@ -9,4 +9,8 @@ enum OverlayPanelPolicy {
     /// Accessory overlays must use `orderFrontRegardless` — plain `orderFront`
     /// is a no-op when the app is not active (Click Text on Tahoe).
     static let orderFrontRegardless = true
+
+    /// `sharingType = .none` hides a window from screen capture. Some displays,
+    /// including remote Mac sessions, then never show the launcher body.
+    static let excludeFromScreenCapture = false
 }

@@ -24,6 +24,9 @@ first tag is in `git log`.
 
 ## Unreleased
 
+### Fixed
+- The launcher, Click Text overlay, and window HUD stay visible on displays that hide windows marked `sharingType = .none`, including remote Mac sessions. Those windows are capturable again.
+
 ### Changed
 - **Click Text** reads on-screen Accessibility labels (same permission as the
   hyper key), highlights whole controls, and presses them with `AXPress`. No
