@@ -1,7 +1,12 @@
 name: CI
 
 on:
+  # Pull requests already run CI. A second push run for the same commit asks for
+  # another macOS runner, and that duplicate job can sit in queue until GitHub
+  # cancels it, which leaves the pull request looking unfinished.
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
 
 jobs:

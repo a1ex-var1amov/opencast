@@ -29,6 +29,7 @@ first tag is in `git log`.
 
 ### Changed
 - CI no longer compiles the Intel slice. `./release.command` still builds a universal dmg.
+- Pull requests run CI once. A second push run for the same commit could leave a cancelled macOS job on the pull request.
 - **Click Text** reads on-screen Accessibility labels (same permission as the
   hyper key), highlights whole controls, and presses them with `AXPress`. No
   screenshot and no Screen Recording. Caps Lock tap advances the next match
