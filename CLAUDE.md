@@ -79,7 +79,7 @@ macOS first; `crates/opencast-core` must stay portable (no platform UI deps).
   also updates `a1ex-var1amov/homebrew-tap` `Casks/opencast.rb` (version and
   sha256 of the dmg) and pushes that tap. Do this on every release.
 - `packaging/build-arch.zsh <arm64|x86_64> <log> <out>` — one arch slice (Rust
-  staticlib + swiftc link); CI runs it for x86_64 so the Intel build cannot rot
+  staticlib + swiftc link); release still builds the Intel slice, CI does not
 - Do NOT export MACOSX_DEPLOYMENT_TARGET for cargo (Rust 1.91 release builds
   then cannot load proc macros); swiftc `-target` sets the app minimum
 - User config lives in ~/.config/opencast/config.toml (NOT in this repo);

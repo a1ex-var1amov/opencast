@@ -605,9 +605,10 @@ universal binary, so a single dmg runs on any Mac), signs with your Developer ID
 (hardened runtime), notarizes, staples and packages a `.dmg` and `.zip`, then
 prints the Homebrew cask with version, `sha256` and owner/repo filled in from
 your git remote. One-time setup and the cask template are in `release.command`
-and `packaging/`; `packaging/build-arch.zsh` builds one slice, which is also what
-CI runs for the Intel arch. `OC_ARCH=arm64` builds a single slice, and
-`OC_ARCH=universal ./build-app.command` does the same for your local install.
+and `packaging/`; `packaging/build-arch.zsh` builds one slice. CI typechecks
+Apple Silicon and does not compile the Intel slice. `OC_ARCH=arm64` builds a
+single slice, and `OC_ARCH=universal ./build-app.command` does the same for
+your local install.
 **Check for Updates** looks at the latest GitHub release of `update_repo`; set
 `check_updates = true` for a quiet weekly check.
 
