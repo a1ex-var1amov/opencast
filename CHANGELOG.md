@@ -24,7 +24,12 @@ first tag is in `git log`.
 
 ## Unreleased
 
+### Fixed
+- The launcher, Click Text overlay, and window HUD stay visible on displays that hide windows marked `sharingType = .none`, including remote Mac sessions. Those windows are capturable again.
+
 ### Changed
+- CI no longer compiles the Intel slice. `./release.command` still builds a universal dmg.
+- Pull requests run CI once. A second push run for the same commit could leave a cancelled macOS job on the pull request.
 - **Click Text** reads on-screen Accessibility labels (same permission as the
   hyper key), highlights whole controls, and presses them with `AXPress`. No
   screenshot and no Screen Recording. Caps Lock tap advances the next match

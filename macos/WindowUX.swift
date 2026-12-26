@@ -113,7 +113,7 @@ final class WindowHUD {
             p.ignoresMouseEvents = true
             p.hasShadow = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-            p.sharingType = .none
+            p.sharingType = OverlayPanelPolicy.excludeFromScreenCapture ? .none : .readOnly
             return p
         }()
         p.contentView = host
@@ -164,7 +164,7 @@ final class WindowPreview {
             w.level = .floating
             w.hasShadow = false
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-            w.sharingType = .none
+            w.sharingType = OverlayPanelPolicy.excludeFromScreenCapture ? .none : .readOnly
             w.contentView = NSHostingView(rootView:
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color(nsColor: .controlAccentColor).opacity(0.18))

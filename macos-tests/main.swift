@@ -407,6 +407,17 @@ check(OverlayPanelPolicy.orderFrontRegardless,
       "Click Text / HUD overlays must orderFrontRegardless while accessory")
 check(OverlayPanelPolicy.backingAlpha > 0 && OverlayPanelPolicy.backingAlpha < 0.01,
       "overlay backing keeps a hair of alpha so SwiftUI fills composite on Tahoe")
+check(!OverlayPanelPolicy.excludeFromScreenCapture,
+      "launcher and overlays stay visible to screen capture and remote displays")
+do {
+    let app = (try? String(contentsOfFile: "macos/OpenCastApp.swift", encoding: .utf8)) ?? ""
+    let hud = (try? String(contentsOfFile: "macos/WindowUX.swift", encoding: .utf8)) ?? ""
+    let shell = (try? String(contentsOfFile: "macos/AppShell.swift", encoding: .utf8)) ?? ""
+    check(!app.contains("sharingType = .none") && !hud.contains("sharingType = .none"),
+          "overlay windows are not marked sharingType none")
+    check(shell.contains("OverlayPanelPolicy.excludeFromScreenCapture"),
+          "IslandPanel applies the capture-visibility policy")
+}
 
 // MARK: - Toast key semantics (N-1, N-2) — Model lives in AppKit; verify by hand
 // Scenario 1: permission error toast up → type "slack" → Return opens Slack (not Settings).

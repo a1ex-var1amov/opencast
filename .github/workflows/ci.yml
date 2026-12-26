@@ -1,7 +1,12 @@
 name: CI
 
 on:
+  # Pull requests already run CI. A second push run for the same commit asks for
+  # another macOS runner, and that duplicate job can sit in queue until GitHub
+  # cancels it, which leaves the pull request looking unfinished.
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -27,6 +32,3 @@ jobs:
       - run: cargo test -p opencast-ffi --lib
       # Typecheck 14 / 15 / Tahoe 26 / 27 + panel logic tests (Xcode toolchain).
       - run: ./check-macos-targets.command
-      # The dmg ships both slices, so the Intel one has to compile too.
-      - run: rustup target add x86_64-apple-darwin
-      - run: ./packaging/build-arch.zsh x86_64 build-ci-x86.log target/ci-slice-x86_64/OpenCast

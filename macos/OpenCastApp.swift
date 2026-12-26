@@ -439,7 +439,6 @@ final class Model {
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
         launcher.contentView = host
-        launcher.sharingType = .none
         self.launcher = launcher
         // Lay the island out once at launch, hidden, so the first hotkey is not the first SwiftUI layout.
         if let screen = NSScreen.main {
@@ -450,7 +449,6 @@ final class Model {
         let seek = IslandPanel()
         seek.refusesKey = true
         seek.hasShadow = false // full-monitor overlay; shadow belongs on the search island
-        seek.sharingType = .none
         seek.styleMask = [.borderless, .nonactivatingPanel]
         // Above the launcher so Click Text hits paint over the island chrome.
         seek.level = NSWindow.Level(rawValue: 26)

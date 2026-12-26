@@ -15,6 +15,7 @@ final class IslandPanel: NSPanel {
         backgroundColor = NSColor.black.withAlphaComponent(OverlayPanelPolicy.backingAlpha)
         hasShadow = true
         level = NSWindow.Level(rawValue: 25)
+        sharingType = OverlayPanelPolicy.excludeFromScreenCapture ? .none : .readOnly
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = false
