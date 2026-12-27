@@ -15,7 +15,7 @@ running() { ps -axo pid=,lstart=,comm= | grep '/OpenCast.app/Contents/MacOS/Open
 echo "== macOS $(sw_vers -productVersion), source $(git log -1 --format=%h 2>/dev/null) =="
 echo "== Copies on this Mac =="
 { mdfind "kMDItemCFBundleIdentifier == 'dev.opencast.launcher'"; ls -d /Applications/OpenCast.app "$APP" 2>/dev/null; } |
-  sort -u | while read -r copy; do
+  grep -v "/dist/\|/target/" | sort -u | while read -r copy; do
     echo "  $copy, built $(stat -f %Sm "$copy/Contents/MacOS/OpenCast" 2>/dev/null)"
   done
 echo "== Running before =="
@@ -33,14 +33,14 @@ PID=$(running | awk 'NR == 1 { print $1 }')
 echo "== Windows before Settings =="
 ./target/tests/window-probe "$PID"
 open -a "$APP" "opencast://run/builtin:settings"
-for wait in 1 3; do
-  sleep "$wait"
-  echo "== Windows ${wait}s later =="
+for after in 2 4 6; do
+  sleep 2
+  echo "== Windows ${after}s later =="
   ./target/tests/window-probe "$PID"
 done
 echo "== Where the main thread is =="
 sample "$PID" 1 -file target/tests/settings-sample.txt >/dev/null 2>&1
-grep -m1 -A25 'com.apple.main-thread' target/tests/settings-sample.txt | cut -c1-150
+grep -m1 -A12 'com.apple.main-thread' target/tests/settings-sample.txt | cut -c1-150
 echo "== Slow steps and errors since the restart =="
 cat "$LOGS"/opencast.log*(N) /dev/null | tail -n +"$((BEFORE + 1))" | grep -E 'WARN|ERROR' | tail -30
 echo "== Done. Is the Settings window visible on your screen now? =="
