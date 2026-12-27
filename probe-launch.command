@@ -1,6 +1,6 @@
 #!/bin/zsh -l
 # How often do OpenCast's windows stay off screen after a launch? Starts OpenCast many times
-# as it is, then with every screenshot read again, which is the launch that failed most. See
+# as it is, then without two earlier changes, to see if they are still needed. See
 # macos/LaunchTrial.swift.
 cd "$(dirname "$0")"
 APP="$HOME/Applications/OpenCast.app"
@@ -38,9 +38,8 @@ count() { # <label> <launches> <parts left out>
 }
 
 echo "== macOS $(sw_vers -productVersion), source $(git log -1 --format=%h 2>/dev/null) =="
-count "normal launch" 12 none
-count "every screenshot read again" 15 knownshots
-count "the same, without the two earlier changes" 15 knownshots,fixtext,fixclip
+count "normal launch" 20 none
+count "without the two earlier changes" 12 fixtext,fixclip
 echo "== What macOS logged in the first launch that failed =="
 head -20 "$OUT/hidden.log"
 open "$APP"

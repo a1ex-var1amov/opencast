@@ -24,8 +24,10 @@ first tag is in `git log`.
 
 ## Unreleased
 
+### Removed
+- The screenshot history and its **Search Screenshots** command. OpenCast listed your screenshots at every launch, drew a thumbnail and recognized the text for up to 30 of them, and on macOS 27.2.1 Settings and other windows then often stayed off screen. Pinned screenshots stay in the clipboard history as files, your screenshot files are not touched, and **Paste Latest Screenshot** now looks for the newest one when you run it.
+
 ### Fixed
-- Launching no longer recognizes the text in up to 30 old screenshots every time. Screenshots older than a week were dropped at launch and read again right after, all at once. They are now kept while they are among the newest, and read one at a time.
 - Results follow each keystroke. Typing used to wait a fixed 50 ms, then search on the thread that draws the panel.
 - Changing a setting no longer freezes the window. Each change used to scan the Mac for apps; it now uses the saved list, and **Reload Commands** looks for new apps.
 - The window switcher answers key presses on its own thread, so typing in other apps does not wait when OpenCast is busy.

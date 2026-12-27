@@ -65,7 +65,6 @@ pub fn tracked(id: &str) -> bool {
     !(id.is_empty()
         || id.starts_with("calc:")
         || id.starts_with("clip:")
-        || id.starts_with("shot:")
         || id.starts_with("note:")
         || id.starts_with("chat:")
         || id.starts_with("item:")

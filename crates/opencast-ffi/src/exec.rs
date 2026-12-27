@@ -486,7 +486,6 @@ pub async fn run_command(id: String, args: Vec<String>, ctx: ExecContext) -> Exe
             | Builtin::Settings
             | Builtin::Shortcuts
             | Builtin::ClipboardHistory
-            | Builtin::SearchScreenshots
             | Builtin::PasteLatestScreenshot
             | Builtin::EmojiPicker
             | Builtin::Notes

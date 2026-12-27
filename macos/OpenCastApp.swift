@@ -824,8 +824,8 @@ final class Model {
     static func shouldSoftFileSearch(query: String, inMenu: [Command], threshold: Int = 3) -> Bool {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 3 else { return false }
-        // Clipboard / screenshots browse — mdfind is useless and slow.
-        if ClipboardHistory.isBrowseQuery(q) || ClipboardHistory.isShotsQuery(q) { return false }
+        // Clipboard browse — mdfind is useless and slow.
+        if ClipboardHistory.isBrowseQuery(q) { return false }
         if looksLikePathOrFile(q) { return true }
         let strong = inMenu.filter { cmd in
             switch cmd.kind {
@@ -1179,8 +1179,8 @@ final class Model {
         }
         if id == "builtin:paste-latest-screenshot" {
             busy = true
-            let ok = ClipboardHistory.shared.pasteLatestScreenshot() != nil
             Task.detached {
+                let ok = await ClipboardHistory.shared.copyLatestScreenshot()
                 if ok {
                     _ = Engine.call(["op": "pasteFront"])
                 }
@@ -1195,7 +1195,7 @@ final class Model {
             }
             return
         }
-        if id.hasPrefix("clip:") || id.hasPrefix("shot:") {
+        if id.hasPrefix("clip:") {
             busy = true
             let ok = ClipboardHistory.shared.restoreToPasteboard(id)
             let fallback = ok ? nil : ClipboardHistory.shared.text(for: id)
@@ -3189,7 +3189,7 @@ final class Model {
     /// Registry commands can have global hotkeys; transient rows cannot.
     static func takesHotkey(_ id: String) -> Bool {
         let transient = [
-            "clip:", "shot:", "item:", "local:", "note:", "chat:", "emoji:", "file:", "bm:", "calc:",
+            "clip:", "item:", "local:", "note:", "chat:", "emoji:", "file:", "bm:", "calc:",
             "event:", "define:", "spell:", "quit:", "warning:", "key:", "prefix:", "shortcut:",
         ]
         return !transient.contains { id.hasPrefix($0) }
