@@ -32,6 +32,14 @@ running || echo "  none"
 
 pkill -x OpenCast 2>/dev/null
 sleep 1
+echo "== Windows OpenCast can show, one launch step at a time (about 15 s) =="
+rm -f target/tests/launch-trial.txt
+open -W -n --env OPENCAST_WINDOW_TRIAL=1 --stdout "$PWD/target/tests/launch-trial.txt" "$APP"
+cat target/tests/launch-trial.txt
+echo "== What macOS logged about those windows =="
+/usr/bin/log show --last 40s --style compact --predicate \
+  '(process == "OpenCast" OR process == "WindowServer" OR process == "WindowManager") AND eventMessage CONTAINS[c] "opencast" AND eventMessage CONTAINS[c] "window"' 2>/dev/null |
+  tail -n +2 | tail -20 | cut -c1-260
 LOGS="$HOME/Library/Logs/OpenCast"
 BEFORE=$(cat "$LOGS"/opencast.log*(N) /dev/null | wc -l)
 open "$APP"
