@@ -58,4 +58,9 @@ ditto "$APP" "$HOME/Applications/OpenCast.app" || exit 1
 # Drop the debug bundle so Launch Services does not keep routing opencast:// to it (P11-3).
 rm -rf target/debug/OpenCast.app
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HOME/Applications/OpenCast.app"
-echo "== Installed to ~/Applications/OpenCast.app =="
+echo "== Installed $(git log -1 --format=%h 2>/dev/null) to ~/Applications/OpenCast.app =="
+# A second copy (the Homebrew cask) is easy to open by mistake: same name, icon and version.
+if [ -d /Applications/OpenCast.app ]; then
+  echo "!! /Applications/OpenCast.app is another copy, not this build. Spotlight or the Dock may open that one."
+fi
+open "$HOME/Applications/OpenCast.app" && echo "== Opened OpenCast =="

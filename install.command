@@ -26,5 +26,3 @@ if ! command -v swiftc >/dev/null; then
 fi
 
 ./build-app.command
-open "$HOME/Applications/OpenCast.app"
-echo "== Opened OpenCast =="
