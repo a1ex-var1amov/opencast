@@ -38,6 +38,43 @@ enum SwitchStep: Equatable {
     case next, previous, left, right, up, down
 }
 
+/// What the key thread remembers between events. It decides on its own, so a Tab or a
+/// release typed before the overlay is up still counts.
+struct SwitchSession {
+    /// Which hold this is. The main thread may still be closing an earlier one.
+    private(set) var id = 0
+    private(set) var showing = false
+    private var holdBits: UInt64 = 0
+    /// Hold mode. Search mode opens the launcher list and leaves the keys alone.
+    var hold = true
+
+    mutating func next(
+        keyDown: Bool, keyCode: UInt16, modifierBits: UInt64, shift: Bool, chords: [(String, SwitchSet)]
+    ) -> SwitcherAction {
+        let action = Switcher.action(
+            showing: showing, holdBits: holdBits, keyDown: keyDown, keyCode: keyCode,
+            modifierBits: modifierBits, shift: shift, chords: chords
+        )
+        switch action {
+        case .begin(let set):
+            id += 1
+            if hold, let spec = chords.first(where: { $0.1 == set })?.0 {
+                showing = true
+                holdBits = HotkeyChord.modifierBits(of: spec)
+            }
+        case .commit, .cancel, .yield: end(id)
+        default: break
+        }
+        return action
+    }
+
+    mutating func end(_ session: Int) {
+        guard session == id else { return }
+        showing = false
+        holdBits = 0
+    }
+}
+
 /// What one key does while the switcher is closed or the overlay is up.
 enum SwitcherAction: Equatable {
     case pass

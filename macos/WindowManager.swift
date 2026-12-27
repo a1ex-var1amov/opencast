@@ -32,10 +32,11 @@ enum WindowManager {
         return front
     }
 
-    /// Selected text in `app`'s focused UI element (AX), or nil.
-    static func selectedText(of app: NSRunningApplication) -> String? {
-        guard accessibilityTrusted else { return nil }
-        let appElement = ax(app.processIdentifier)
+    /// Selected text in the app's focused UI element (AX), or nil. Call off the main thread:
+    /// a hung app takes a second to not answer.
+    nonisolated static func selectedText(pid: pid_t) -> String? {
+        guard PermissionAccess.accessibilityWorks() else { return nil }
+        let appElement = ax(pid)
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let focused, let element = axElement(focused)
@@ -137,9 +138,7 @@ enum WindowManager {
     }
 
     /// The frame `action` would give the front window of `app` (live preview), without moving it.
-    static func previewTarget(action: String, app: NSRunningApplication?) -> Rect? {
-        guard accessibilityTrusted, let app, let window = focusedWindow(pid: app.processIdentifier),
-              let current = frame(of: window) else { return nil }
+    static func previewTarget(action: String, window: AXUIElement, current: Rect) -> Rect? {
         var cycle = 0
         if let l = lastSnap, l.action == action, CFEqual(l.window, window), current.near(l.target, 3) {
             cycle = l.cycle + 1
@@ -186,11 +185,11 @@ enum WindowManager {
         return (w, f)
     }
 
-    /// Title and frame of the window a snap would move. Safe off the main thread, which is
+    /// The window a snap would move, with its title and frame. Safe off the main thread, which is
     /// where it belongs: a hung app takes a second to not answer.
-    nonisolated static func readTarget(pid: pid_t) -> (title: String, frame: Rect?) {
-        guard PermissionAccess.accessibilityWorks(), let window = focusedWindow(pid: pid) else { return ("", nil) }
-        return (title(of: window), frame(of: window))
+    nonisolated static func readTarget(pid: pid_t) -> (window: AXUIElement?, title: String, frame: Rect?) {
+        guard PermissionAccess.accessibilityWorks(), let window = focusedWindow(pid: pid) else { return (nil, "", nil) }
+        return (window, title(of: window), frame(of: window))
     }
 
     /// Whether the screen holding `app`'s window (else the main screen) is

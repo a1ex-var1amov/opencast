@@ -24,7 +24,7 @@ A sample over its budget logs a warning.
 | Name | Where | Budget |
 |---|---|---|
 | `search` | Rust `Engine::search` | 16 ms |
-| `keystroke` | Swift, from the keystroke to rows delivered | 16 ms plus the debounce (50 ms while typing, 0 when immediate) |
+| `keystroke` | Swift, from the keystroke to rows delivered | 16 ms |
 | `panel.show` | Swift, through `orderFront` of the on-screen frame | 50 ms |
 | `window.snap` | Swift `WindowManager.apply` | 30 ms |
 | `startup` | Swift, from before `opencast_start` to `Model.ready` | 400 ms |

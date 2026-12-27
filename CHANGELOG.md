@@ -25,6 +25,11 @@ first tag is in `git log`.
 ## Unreleased
 
 ### Fixed
+- Results follow each keystroke. Typing used to wait a fixed 50 ms, then search on the thread that draws the panel.
+- Changing a setting no longer freezes the window. Each change used to scan the Mac for apps; it now uses the saved list, and **Reload Commands** looks for new apps.
+- The window switcher answers key presses on its own thread, so typing in other apps does not wait when OpenCast is busy.
+- Window outlines and reading the selected text for AI commands no longer hold up the panel when the app you are in is slow to answer.
+- The menu bar menu opens without reading the Keychain.
 - The panel opens without waiting for the app you are in. It used to ask that app for its window title first, up to a second per question when the app was busy. The title now arrives after the panel is up.
 - Notes, Compare Models and Debug open the way Settings does. They used to hand focus back to the previous app at the same moment, and could stay behind it or not appear. A Dock icon shows while one is open.
 - The Dock icon goes away again after Settings closes. The menu bar item used to count as an open window.

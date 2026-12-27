@@ -24,6 +24,105 @@ struct LiveWindow: Identifiable {
     }
 }
 
+/// The switcher's event tap. macOS holds every key press on this Mac until the tap answers,
+/// so it answers on its own thread and never waits for the panel's main thread.
+private final class SwitcherKeys: @unchecked Sendable {
+    private let lock = NSLock()
+    private var chords: [(String, SwitchSet)] = []
+    private var state = SwitchSession()
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+
+    private static let loop: CFRunLoop = {
+        let ready = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var loop: CFRunLoop!
+        let thread = Thread {
+            loop = CFRunLoopGetCurrent()
+            // A run loop with nothing in it returns at once; this keeps it waiting between taps.
+            RunLoop.current.add(NSMachPort(), forMode: .common)
+            ready.signal()
+            while true { CFRunLoopRunInMode(.defaultMode, 1e10, false) }
+        }
+        thread.name = "opencast.switcher-keys"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        return loop
+    }()
+
+    var installed: Bool { lock.withLock { tap != nil } }
+
+    func configure(chords: [(String, SwitchSet)], hold: Bool) {
+        lock.withLock {
+            self.chords = chords
+            state.hold = hold
+        }
+    }
+
+    /// False when macOS refuses the tap (no Accessibility).
+    func install(chords: [(String, SwitchSet)], hold: Bool) -> Bool {
+        remove()
+        configure(chords: chords, hold: hold)
+        let mask = [CGEventType.keyDown, .flagsChanged].reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        guard let port = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: { _, type, event, user in
+                guard let user else { return Unmanaged.passUnretained(event) }
+                let me = Unmanaged<SwitcherKeys>.fromOpaque(user).takeUnretainedValue()
+                return me.handle(type: type, event: event) ? nil : Unmanaged.passUnretained(event)
+            },
+            // The switcher is a singleton, so this outlives the tap.
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else { return false }
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
+        lock.withLock {
+            tap = port
+            self.source = source
+        }
+        CFRunLoopAddSource(Self.loop, source, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+        return true
+    }
+
+    func remove() {
+        let (port, old) = lock.withLock { () -> (CFMachPort?, CFRunLoopSource?) in
+            defer { tap = nil; source = nil }
+            return (tap, source)
+        }
+        if let port { CGEvent.tapEnable(tap: port, enable: false) }
+        if let old { CFRunLoopRemoveSource(Self.loop, old, .commonModes) }
+    }
+
+    /// The overlay for this hold is gone. A newer hold is left alone.
+    func end(_ session: Int) { lock.withLock { state.end(session) } }
+
+    /// True when the event should not reach the front app.
+    private func handle(type: CGEventType, event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let port = lock.withLock({ tap }) { CGEvent.tapEnable(tap: port, enable: true) }
+            return false
+        }
+        let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags
+        let (action, session) = lock.withLock {
+            let action = state.next(
+                keyDown: type == .keyDown, keyCode: code, modifierBits: flags.rawValue,
+                shift: flags.contains(.maskShift), chords: chords
+            )
+            return (action, state.id)
+        }
+        switch action {
+        case .pass: return false
+        case .swallow: return true
+        default: break
+        }
+        DispatchQueue.main.async { WindowSwitcher.shared.perform(action, session: session) }
+        // The key-up that commits, and a Command shortcut, still belong to the front app.
+        return action != .commit && action != .yield
+    }
+}
+
 /// Alt-Tab. The rules live in `WindowSwitch.swift`. This gathers windows, watches
 /// the four shortcuts, and either holds an overlay or opens the launcher list.
 @MainActor
@@ -40,9 +139,9 @@ final class WindowSwitcher {
     private var openMode = "hold"
     private var chords: [(spec: String, set: SwitchSet)] = []
     private var byId: [UInt32: LiveWindow] = [:]
-    private var holdBits: UInt64 = 0
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
+    /// The hold on screen, as `keys` numbered it.
+    private var session = 0
+    @ObservationIgnored private let keys = SwitcherKeys()
     private var installedSpecs: [String] = []
     private var toldTrust = false
     private var askedCapture = false
@@ -67,7 +166,11 @@ final class WindowSwitcher {
 
     private func installTap(toast: Bool = true) {
         let specs = chords.map(\.spec)
-        if specs == installedSpecs, tap != nil { return }
+        if specs == installedSpecs, keys.installed {
+            // Only the open mode or style changed.
+            keys.configure(chords: chords.map { ($0.spec, $0.set) }, hold: openMode != "search")
+            return
+        }
         removeTap()
         installedSpecs = []
         guard !specs.isEmpty else { return }
@@ -78,39 +181,17 @@ final class WindowSwitcher {
             }
             return
         }
-        let mask = [CGEventType.keyDown, .flagsChanged].reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
-        let user = Unmanaged.passUnretained(self).toOpaque()
-        guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: { _, type, event, user in
-                guard let user else { return Unmanaged.passUnretained(event) }
-                let me = Unmanaged<WindowSwitcher>.fromOpaque(user).takeUnretainedValue()
-                let swallow = MainActor.assumeIsolated { me.handle(type: type, event: event) }
-                return swallow ? nil : Unmanaged.passUnretained(event)
-            },
-            userInfo: user
-        ) else {
+        guard keys.install(chords: chords.map { ($0.spec, $0.set) }, hold: openMode != "search") else {
             if !toldTrust {
                 toldTrust = true
                 Model.shared.permissionToast("Window switcher", needs: "Accessibility")
             }
             return
         }
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: port, enable: true)
-        tap = port
-        self.source = source
         installedSpecs = specs
     }
 
-    private func removeTap() {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        source = nil
-        tap = nil
-    }
+    private func removeTap() { keys.remove() }
 
     /// Accessibility was granted or revoked, including after Re-check replaces this build's grant.
     /// Quiet: the Settings note already explains a reset, and a revocation has its own toast.
@@ -126,34 +207,22 @@ final class WindowSwitcher {
         toldCapture = false
     }
 
-    /// True when the event should not reach the front app.
-    fileprivate func handle(type: CGEventType, event: CGEvent) -> Bool {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return false
+    /// What `keys` decided, on the main thread and in the order typed.
+    fileprivate func perform(_ action: SwitcherAction, session: Int) {
+        if case .begin(let set) = action {
+            begin(set: set, session: session)
+            return
         }
-        let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        let bits = event.flags.rawValue
-        let decision = Switcher.action(
-            showing: showing, holdBits: holdBits, keyDown: type == .keyDown, keyCode: code,
-            modifierBits: bits, shift: event.flags.contains(.maskShift),
-            chords: chords.map { ($0.spec, $0.set) }
-        )
-        switch decision {
-        case .pass: return false
-        case .swallow: return true
-        case .begin(let set):
-            if let spec = chords.first(where: { $0.set == set })?.spec { begin(set: set, spec: spec) }
-            return true
-        case .move(let step):
-            move(step)
-            return true
-        case .close: act(.close); return true
-        case .minimize: act(.minimize); return true
-        case .quit: act(.quit); return true
-        case .cancel: cancel(); return true
-        case .commit: commit(); return false
-        case .yield: cancel(); return false
+        // Left over from a hold that is already gone (Settings opened, a window was clicked).
+        guard showing, session == self.session else { return }
+        switch action {
+        case .move(let step): move(step)
+        case .close: act(.close)
+        case .minimize: act(.minimize)
+        case .quit: act(.quit)
+        case .commit: commit()
+        case .cancel, .yield: cancel()
+        case .begin, .pass, .swallow: break
         }
     }
 
@@ -162,8 +231,9 @@ final class WindowSwitcher {
 
     // MARK: Opening
 
-    private func begin(set: SwitchSet, spec: String) {
+    private func begin(set: SwitchSet, session: Int) {
         guard WindowManager.accessibilityTrusted else {
+            keys.end(session)
             Model.shared.permissionToast("Window switcher", needs: "Accessibility")
             return
         }
@@ -183,7 +253,7 @@ final class WindowSwitcher {
             showSearch()
             return
         }
-        holdBits = HotkeyChord.modifierBits(of: spec)
+        self.session = session
         showing = true
         showOverlay()
         if style == "thumbnails" { loadPictures() }
@@ -463,7 +533,7 @@ final class WindowSwitcher {
 
     private func hideOverlay() {
         showing = false
-        holdBits = 0
+        keys.end(session)
         panel?.orderOut(nil)
     }
 
