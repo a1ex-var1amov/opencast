@@ -37,7 +37,9 @@ macOS first; `crates/opencast-core` must stay portable (no platform UI deps).
   paste/copy, Seek OCR, cached app index, Shortcuts (`shortcuts_mac.rs`),
   `agent.rs` (MCP hub, AI tool loop with approvals), `extensions_mac.rs`
   (install/import/doctor; plutil, ditto), `refresh_mac.rs` (bookmarks, rates)
-- `macos/` — SwiftUI panel. `WindowManager.swift` does snapping, layouts and
+- `macos/` — SwiftUI panel. `IslandPanel.swift` is the non-activating panel;
+  every titled window opens and closes through `WindowPresenter.swift`.
+  `WindowManager.swift` does snapping, layouts and
   AX selection reads; nothing spawns `osascript` on a hot path. `Spaces.swift`
   covers Mission Control desktops (SkyLight reads, a synthesized Dock swipe to
   switch — with the IOHID payload macOS 27+ requires — and SkyLight's bridged

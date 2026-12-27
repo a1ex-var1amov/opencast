@@ -403,7 +403,7 @@ extension Model {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        keepOnBlurOnce = true
+        activateForDialog()
         guard panel.runModal() == .OK else { return }
         for url in panel.urls {
             let vision = chatVision
@@ -427,7 +427,7 @@ extension Model {
                 }
             }
         }
-        launcher?.makeKeyAndOrderFront(nil)
+        launcher?.presentWithoutActivating()
     }
 
     func attachClipboard() {
@@ -507,6 +507,6 @@ extension Model {
     }
 
     private var fieldIsComposing: Bool {
-        (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
+        (launcher?.firstResponder as? NSTextView)?.hasMarkedText() == true
     }
 }

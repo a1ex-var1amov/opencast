@@ -173,15 +173,15 @@ final class OpenCastStatusBar: NSObject, NSMenuDelegate {
     }
 
     @objc private func runDoctorNow() {
-        DispatchQueue.main.async { Model.shared.perform("builtin:doctor") }
+        DispatchQueue.main.async { Model.shared.performFromMenu("builtin:doctor") }
     }
 
     @objc private func openKeysNow() {
-        DispatchQueue.main.async { Model.shared.perform("builtin:shortcuts") }
+        DispatchQueue.main.async { Model.shared.performFromMenu("builtin:shortcuts") }
     }
 
     @objc private func openWelcomeNow() {
-        DispatchQueue.main.async { Model.shared.perform("builtin:welcome") }
+        DispatchQueue.main.async { Model.shared.performFromMenu("builtin:welcome") }
     }
 
     @objc private func quitAppNow() {

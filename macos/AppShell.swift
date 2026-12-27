@@ -2,37 +2,6 @@ import AppKit
 import SwiftUI
 
 // ponytail: App bootstrap / panel host types peeled from OpenCastApp.swift — move-only.
-final class IslandPanel: NSPanel {
-    init() {
-        super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 200),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: true
-        )
-        isOpaque = false
-        // Hair of alpha — fully clear backing can drop SwiftUI fills on Tahoe.
-        backgroundColor = NSColor.black.withAlphaComponent(OverlayPanelPolicy.backingAlpha)
-        hasShadow = true
-        level = NSWindow.Level(rawValue: 25)
-        sharingType = OverlayPanelPolicy.excludeFromScreenCapture ? .none : .readOnly
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        hidesOnDeactivate = false
-        becomesKeyOnlyIfNeeded = false
-        isReleasedWhenClosed = false
-        isMovableByWindowBackground = false
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
-        acceptsMouseMovedEvents = true
-    }
-
-    /// The match overlay must not take the key window from the search island.
-    var refusesKey = false
-
-    override var canBecomeKey: Bool { !refusesKey }
-    override var canBecomeMain: Bool { true }
-}
-
 final class ClearHost<Content: View>: NSHostingView<Content> {
     override var isOpaque: Bool { false }
 
@@ -227,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let active = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { _ in
-            MainActor.assumeIsolated { Model.shared.noteAccessibilityTrust() }
+            MainActor.assumeIsolated { Model.shared.refreshTrust() }
         }
         return [wake, session, screens, active]
     }

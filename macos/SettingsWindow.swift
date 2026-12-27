@@ -21,35 +21,26 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func show(tab: SettingsTab? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
-        SettingsPresentation.prepareApp()
-
         if let tab { SettingsState.shared.tab = tab }
         let w = window ?? makeWindow()
         window = w
-        if w.isMiniaturized { w.deminiaturize(nil) }
         place(w)
         // Show the window before SwiftUI is attached. Hosting the settings form
         // during the first order-front stalls the window server on macOS 27, and
         // the window never composites. The form goes in on the next turn.
-        // Island panels stay up when the status item is clicked; order them out
-        // or Settings opens behind them. A launcher hide can also land at the
-        // end of this turn, so present again after the form is attached.
-        let islands = NSApp.windows.filter { $0 is IslandPanel }
-        SettingsPresentation.present(w, hiding: islands)
+        WindowPresenter.open(w)
         DispatchQueue.main.async {
             WindowSwitcher.shared.dismiss()
             guard let window = self.window else { return }
             self.attachContent(window)
             self.place(window)
-            SettingsPresentation.prepareApp()
-            let islands = NSApp.windows.filter { $0 is IslandPanel }
-            SettingsPresentation.present(window, hiding: islands)
+            WindowPresenter.open(window)
             SettingsState.shared.load()
         }
     }
 
     private func makeWindow() -> NSWindow {
-        let w = SettingsKeyWindow(
+        let w = PresentedWindow(
             contentRect: NSRect(x: 0, y: 0, width: 680, height: 540),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
@@ -96,12 +87,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        // Back to menu-bar-only when no other OpenCast window is up.
-        // Avoid Model/@MainActor here — same Tahoe isolation trap as the menu.
-        let otherVisible = NSApp.windows.contains { $0 !== window && $0.isVisible }
-        if !otherVisible {
-            NSApp.setActivationPolicy(.accessory)
-        }
+        WindowPresenter.closed(window)
     }
 }
 

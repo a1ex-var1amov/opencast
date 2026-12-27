@@ -1,4 +1,4 @@
-// Live AppKit checks for Settings. Compiled by ./test-appkit.command.
+// Live AppKit checks for the panel and our windows. Compiled by ./test-appkit.command.
 // These create real windows — Bool flags in panel-logic tests missed Tahoe.
 import AppKit
 import Foundation
@@ -19,60 +19,117 @@ enum AppKitSettingsTests {
             }
         }
 
-        func pump(_ seconds: TimeInterval = 0.2) {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
-        }
-
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        app.finishLaunching()
 
-        // MARK: Keyable window (plain NSWindow cannot key from accessory)
+        /// Deliver real events, so activation and key changes land as they do in the app.
+        func pump(_ seconds: TimeInterval = 0.2) {
+            let end = Date(timeIntervalSinceNow: seconds)
+            while Date() < end {
+                if let e = app.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { app.sendEvent(e) }
+            }
+        }
 
-        let settings = SettingsKeyWindow(
-            contentRect: NSRect(x: 80, y: 80, width: 240, height: 160),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        settings.isReleasedWhenClosed = false
-        settings.title = "OpenCast Settings Test"
-        check(settings.canBecomeKey, "SettingsKeyWindow can become key")
-        check(settings.canBecomeMain, "SettingsKeyWindow can become main")
-        check(SettingsPresentation.windowLevel == .normal,
-              "Settings window level is normal (not floating over other apps)")
+        func press(_ key: String, code: UInt16, _ mods: NSEvent.ModifierFlags = [], in window: NSWindow) {
+            guard let e = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+                isARepeat: false, keyCode: code
+            ) else { return }
+            app.sendEvent(e)
+        }
 
-        // MARK: Island still up (Tahoe status-item click does not hide it)
-
-        let island = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        island.isReleasedWhenClosed = false
-        island.isOpaque = false
-        island.level = NSWindow.Level(rawValue: SettingsPresentation.islandLevel)
-        island.orderFrontRegardless()
-        pump(0.05)
-        check(island.isVisible, "island is up before Settings (the Tahoe menu-bar case)")
-
-        SettingsPresentation.prepareApp(app)
-        SettingsPresentation.present(settings, hiding: [island])
+        // As in the app: the menu bar item is one of our windows, and Edit supplies ⌘V.
+        let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        status.button?.title = "O"
+        let mainMenu = NSMenu()
+        let edit = NSMenuItem()
+        edit.submenu = NSMenu(title: "Edit")
+        edit.submenu?.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        mainMenu.addItem(edit)
+        app.mainMenu = mainMenu
         pump()
+        print("  info our windows at rest: \(app.windows.map { "\(type(of: $0)) visible=\($0.isVisible)" })")
 
-        check(!island.isVisible, "present() orders the island out so it cannot cover Settings")
-        check(settings.isVisible, "Settings is visible from .accessory after present()")
-        check(settings.level == .normal, "presented Settings stays a normal-level window")
+        // MARK: The panel takes the keyboard and leaves the front app active
 
-        // MARK: hide() then show() (builtin:settings / handleUi)
+        let island = IslandPanel()
+        let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
+        island.contentView?.addSubview(field)
+        island.setFrame(NSRect(x: 100, y: 100, width: 400, height: 120), display: true)
+        check(!app.isActive, "OpenCast is not active before the panel opens")
+        island.presentWithoutActivating()
+        pump()
+        check(island.isVisible, "panel is up")
+        check(island.isKeyWindow, "panel has the keyboard")
+        check(!app.isActive, "opening the panel does not activate OpenCast")
+        island.makeFirstResponder(field)
+        press("a", code: 0, in: island)
+        check(island.fieldEditor(false, for: nil)?.string == "a", "typing reaches the field while another app is active")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("bc", forType: .string)
+        press("v", code: 9, .command, in: island)
+        check(island.fieldEditor(false, for: nil)?.string == "abc", "⌘V pastes into the field while another app is active")
+        island.orderOut(nil)
+        pump()
+        check(!island.isKeyWindow && !app.isActive, "closing the panel leaves nothing to hand back")
+
+        // MARK: Every titled window comes up over an open panel, whatever state the app is in
+
+        func window(_ title: String) -> PresentedWindow {
+            let w = PresentedWindow(
+                contentRect: NSRect(x: 80, y: 80, width: 240, height: 160),
+                styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false
+            )
+            w.isReleasedWhenClosed = false
+            w.title = title
+            return w
+        }
+        let settings = window("OpenCast Settings Test")
+        let notes = window("OpenCast Notes Test")
+
+        // The panel closes itself when it loses the keyboard. Our window has to be up by then.
+        var gaps = 0
+        let blur = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: island, queue: .main
+        ) { _ in if WindowPresenter.frontWindow() == nil { gaps += 1 } }
+
+        island.presentWithoutActivating()
+        pump()
+        WindowPresenter.open(settings)
+        pump()
+        check(settings.isVisible, "Settings is visible after opening over the panel")
+        check(!island.isVisible, "opening a window orders the panel out so it cannot cover it")
+        check(gaps == 0, "Settings is already up when the panel loses the keyboard")
+        check(settings.level == .normal, "Settings is a normal window, not above other apps")
+        check(WindowPresenter.frontWindow() === settings, "the front window is Settings, not the menu bar item")
 
         app.hide(nil)
-        pump(0.05)
-        SettingsPresentation.prepareApp(app)
-        SettingsPresentation.present(settings, hiding: [])
         pump()
-        check(settings.isVisible, "Settings is visible after NSApp.hide (handleUi settings path)")
-        check(app.isHidden == false, "prepareApp unhides the accessory app")
+        WindowPresenter.open(settings)
+        pump()
+        check(settings.isVisible && !app.isHidden, "Settings opens when the app was hidden")
+
+        app.hide(nil)
+        pump()
+        island.presentWithoutActivating()
+        pump()
+        check(island.isVisible && !app.isHidden, "the panel opens when the app was hidden")
+
+        notes.level = .floating
+        notes.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        WindowPresenter.open(notes)
+        pump()
+        check(notes.isVisible && notes.level == .floating, "pinned Notes opens and stays pinned")
+
+        WindowPresenter.closed(settings)
+        settings.close()
+        check(app.activationPolicy() == .regular, "closing one window keeps the app regular while another is up")
+        WindowPresenter.closed(notes)
+        notes.close()
+        check(app.activationPolicy() == .accessory, "closing the last window goes back to menu bar only")
+        NotificationCenter.default.removeObserver(blur)
 
         // MARK: Source gate — StatusBar must not assumeIsolated / Task after menu
 
@@ -88,6 +145,12 @@ enum AppKitSettingsTests {
         check(!MenuBarSymbol.usesTaskAfterMenu,
               "policy: no Task after AppKit menu hops")
 
+        for file in ["SettingsWindow", "NotesEditor", "CompareModels", "DebugPanel"] {
+            let source = (try? String(contentsOfFile: "macos/\(file).swift", encoding: .utf8)) ?? ""
+            check(source.contains("WindowPresenter.open(") && source.contains("WindowPresenter.closed("),
+                  "\(file).swift opens and closes through WindowPresenter")
+        }
+
         // MARK: One status glyph — outline idle, filled while Stay Awake is on
         func centerAlpha(_ image: NSImage) -> CGFloat {
             guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return -1 }
@@ -101,15 +164,14 @@ enum AppKitSettingsTests {
               "idle star is hollow at the centre, awake star is filled")
         check(awake.accessibilityDescription == "OpenCast", "status glyph keeps the OpenCast accessibility name")
 
-        settings.close()
         island.close()
 
         print()
         if failures == 0 {
-            print("\(checks)/\(checks) AppKit Settings checks passed")
+            print("\(checks)/\(checks) AppKit window checks passed")
             exit(0)
         } else {
-            print("\(failures)/\(checks) AppKit Settings checks failed")
+            print("\(failures)/\(checks) AppKit window checks failed")
             exit(1)
         }
     }

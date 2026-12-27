@@ -197,6 +197,8 @@ final class Model {
     private(set) var previousApp: NSRunningApplication?
     /// Cached label for that app's focused window — subtitles on `window:*` rows.
     private var windowTargetLabel: String?
+    /// That window is on a rotated display (window glyphs are drawn to match).
+    private var windowTargetPortrait = false
     /// Launcher opened while OpenCast was already active (Settings / sticky / Notes).
     private var openedFromInside = false
 
@@ -449,7 +451,6 @@ final class Model {
         let seek = IslandPanel()
         seek.refusesKey = true
         seek.hasShadow = false // full-monitor overlay; shadow belongs on the search island
-        seek.styleMask = [.borderless, .nonactivatingPanel]
         // Above the launcher so Click Text hits paint over the island chrome.
         seek.level = NSWindow.Level(rawValue: 26)
         let seekHost = ClearHost(rootView: SeekView(model: self))
@@ -523,8 +524,10 @@ final class Model {
             if !tap, SettingsState.shared.hotkeyArrived() { return }
             if clicking || seekScan != nil {
                 // A tap steps through Click Text matches; the hotkey closes it.
-                if tap { stepSeekFromTap() } else { cancelClick(); hide() }
-                return
+                if tap, up { stepSeekFromTap(); return }
+                cancelClick()
+                // Settings can order the panel out mid-session; then either opens it.
+                if up { hide(); return }
             }
             if up { hide() } else { show() }
         case "result":
@@ -585,10 +588,7 @@ final class Model {
         if case .output = mode { mode = .search }
         guard let launcher else { return }
         openedFromInside = NSApp.isActive // launcher opened from Settings / a sticky / Notes
-        if !NSApp.isActive, let front = WindowManager.frontApp() {
-            previousApp = front
-        }
-        refreshWindowTargetLabel()
+        if let front = WindowManager.frontApp() { previousApp = front }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         guard let screen else { return }
         self.screen = screen
@@ -602,8 +602,10 @@ final class Model {
         let final = frame(on: screen, height: islandHeight)
         launcher.setFrame(final, display: true)
         launcher.invalidateShadow()
-        NSApp.activate(ignoringOtherApps: true)
-        launcher.makeKeyAndOrderFront(nil)
+        launcher.presentWithoutActivating()
+        // Asks other apps, so only once the panel is up.
+        refreshWindowTarget()
+        refreshTrust()
         // What the open actually did, now and a beat later: a hotkey that "does nothing" is
         // either a panel that never came up or one that was taken down again.
         Diagnostics.log("open: \(panelState())")
@@ -619,7 +621,8 @@ final class Model {
         "visible \(launcher?.isVisible == true), key \(launcher?.isKeyWindow == true), app active \(NSApp.isActive), hidden \(NSApp.isHidden)"
     }
 
-    func hide(fromBlur: Bool = false, keepingApp: Bool = false) {
+    /// - Parameter openingWindow: one of our windows comes up next, so keep the focus here.
+    func hide(fromBlur: Bool = false, openingWindow: Bool = false) {
         // ExecResult hide is applied after the seek event. Leave the overlay up.
         if clicking || seekScan != nil { return }
         guard !hiding else { return }
@@ -631,16 +634,22 @@ final class Model {
         WindowPreview.shared.hide()
         launcher?.orderOut(nil)
         seek?.orderOut(nil)
+        // The panel never activates OpenCast, so the front app already has the keyboard
+        // back. Only when one of our windows made us active is there focus to hand over.
+        guard NSApp.isActive, !fromBlur, !openingWindow else { return }
         // Settings, Notes, stickies stay up (P11-1).
-        if let other = NSApp.windows.first(where: { $0.isVisible && $0 !== launcher && $0 !== seek }) {
-            // Dismissed from inside (Esc, a command): hand focus back. If the user clicked
-            // another app, leave focus where it already moved (fromBlur / inactive).
-            if !fromBlur, NSApp.isActive, openedFromInside || previousApp?.activate() != true {
-                other.makeKey()
-            }
-        } else if !keepingApp {
-            NSApp.hide(nil)
+        let other = WindowPresenter.frontWindow()
+        if openedFromInside, let other {
+            other.makeKey()
+        } else if previousApp?.activate() != true {
+            if let other { other.makeKey() } else { NSApp.hide(nil) }
         }
+    }
+
+    /// File dialogs and Quick Look need OpenCast active; the panel does not make it so.
+    func activateForDialog() {
+        keepOnBlurOnce = true
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func launcherResignedKey() {
@@ -720,7 +729,7 @@ final class Model {
             let merged = ClipboardHistory.shared.merge(into: parsed, query: q)
             let windowIds = merged.filter { $0.kind == .window }.map(\.id)
             if !windowIds.isEmpty {
-                WindowGlyphs.load(windowIds, portrait: WindowManager.isPortraitScreen(for: self.previousApp))
+                WindowGlyphs.load(windowIds, portrait: self.windowTargetPortrait)
             }
             guard gen == self.searchGen else { return }
             self.deliverSearch(merged, gen: gen)
@@ -1005,8 +1014,34 @@ final class Model {
     /// Return was pressed while the rows were stale: run the top hit when they land.
     private var pendingReturn = false
 
-    private func refreshWindowTargetLabel() {
-        windowTargetLabel = WindowManager.targetWindowLabel(for: previousApp)
+    /// Name the window a snap would move, under the `window:*` rows. The app name shows at
+    /// once; its window title follows when the app answers, which a busy one can take 1 s to do.
+    private func refreshWindowTarget() {
+        guard let app = previousApp else { return }
+        let pid = app.processIdentifier
+        let name = app.localizedName ?? ""
+        setWindowTarget(label: WindowTarget.label(windowTitle: "", appName: name), portrait: windowTargetPortrait)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let target = WindowManager.readTarget(pid: pid)
+            DispatchQueue.main.async {
+                let model = Model.shared
+                guard model.previousApp?.processIdentifier == pid else { return }
+                model.setWindowTarget(
+                    label: WindowTarget.label(windowTitle: target.title, appName: name),
+                    portrait: WindowManager.isPortraitScreen(holding: target.frame)
+                )
+            }
+        }
+    }
+
+    private func setWindowTarget(label: String?, portrait: Bool) {
+        guard label != windowTargetLabel || portrait != windowTargetPortrait else { return }
+        windowTargetLabel = label
+        windowTargetPortrait = portrait
+        let ids = commands.filter { $0.kind == .window }.map(\.id)
+        guard !ids.isEmpty else { return }
+        WindowGlyphs.load(ids, portrait: portrait)
+        commands = WindowTarget.tag(commands, label: label)
     }
 
     private func deliverSearch(_ parsed: [Command], gen: Int) {
@@ -1100,6 +1135,14 @@ final class Model {
         }
     }
 
+    /// Doctor, Keys and Welcome in the menu bar menu. The panel comes up first, so a command
+    /// left running behind it cannot swallow the click.
+    func performFromMenu(_ id: String) {
+        if clicking || seekScan != nil { cancelClick() }
+        show()
+        perform(id)
+    }
+
     func perform(_ id: String) {
         if confirmDestructive, Self.destructive[id] != nil, pendingConfirm != id {
             let title = Self.destructive[id] ?? "Continue"
@@ -1183,7 +1226,10 @@ final class Model {
         id: String, args: [String], action: String? = nil, output: String? = nil,
         variables: [String: String] = [:], selection: String? = nil
     ) {
-        guard !busy else { return }
+        guard !busy else {
+            flash("Still running the last command", error: false, thenHide: false)
+            return
+        }
         busy = true
         var body: [String: Any] = ["op": "execute", "id": id, "args": args]
         if !variables.isEmpty { body["variables"] = variables }
@@ -2051,12 +2097,10 @@ final class Model {
         let first = args.first ?? ""
         switch action {
         case "settings":
-            // Keep the app unhidden. NSApp.hide here races the settings window
-            // and the window server drops it.
-            hide(keepingApp: true)
+            hide(openingWindow: true)
             SettingsWindowController.shared.show()
         case "debug":
-            hide()
+            hide(openingWindow: true)
             DebugPanelController.shared.show()
         case "appearance-menu":
             showAppearanceMenu()
@@ -2140,7 +2184,7 @@ final class Model {
         case "arrange-window":
             showArrangeWindow()
         case "sticky-note":
-            hide()
+            hide(openingWindow: true)
             let r = Engine.call(["op": "noteUpdate", "id": "", "title": "", "body": " "])
             if let id = r["id"] as? String {
                 StickyNotes.shared.open(id: id, title: "", body: "")
@@ -2157,12 +2201,12 @@ final class Model {
         case "page":
             askAboutPage(mode: first, question: args.count > 1 ? args[1] : "")
         case "compare":
-            hide()
+            hide(openingWindow: true)
             CompareController.shared.show(prompt: first)
         case "spell":
             showSpelling(first)
         case "note-editor":
-            hide()
+            hide(openingWindow: true)
             NotesEditorController.shared.show(noteId: first.isEmpty ? nil : first)
         case "spaces":
             showSpaces()
@@ -2263,7 +2307,7 @@ final class Model {
 
     /// The search field's caret is after the last character (→ then means "enter folder").
     private var caretAtEnd: Bool {
-        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return true }
+        guard let editor = launcher?.firstResponder as? NSTextView else { return true }
         let r = editor.selectedRange()
         return r.length == 0 && r.location >= (editor.string as NSString).length
     }
@@ -3543,7 +3587,7 @@ final class Model {
     }
 
     private var textHasSelection: Bool {
-        guard let view = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        guard let view = launcher?.firstResponder as? NSTextView else { return false }
         return view.selectedRange().length > 0
     }
 
@@ -3596,9 +3640,16 @@ final class Model {
     private var axTrusted: Bool?
     private var screenCapture: Bool?
 
-    func noteAccessibilityTrust() {
-        let now = WindowManager.accessibilityTrusted
-        let capture = PermissionAccess.screenRecordingWorks()
+    /// The checks ask the system and other apps, so they run off the main thread.
+    func refreshTrust() {
+        DispatchQueue.global(qos: .utility).async {
+            let trusted = PermissionAccess.accessibilityWorks()
+            let capture = PermissionAccess.screenRecordingWorks()
+            DispatchQueue.main.async { Model.shared.noteTrust(accessibility: trusted, capture: capture) }
+        }
+    }
+
+    private func noteTrust(accessibility now: Bool, capture: Bool) {
         if axTrusted == true, !now {
             permissionToast("Window commands", needs: "Accessibility")
         }

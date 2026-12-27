@@ -388,8 +388,6 @@ check(!MenuBarSymbol.usesTaskAfterMenu,
       "menu actions must not use Task { @MainActor } after AppKit menu hops (Tahoe drops them)")
 check(!MenuBarSymbol.usesAssumeIsolatedAfterMenu,
       "menu actions must not assumeIsolated after AppKit hops (Tahoe traps)")
-check(SettingsPresentation.windowLevel == .normal,
-      "Settings is a normal window, not always-on-top (islands are ordered out instead)")
 check(MenuBarSymbol.needsMonochrome("sparkles"), "sparkles ships multicolor and needs monochrome")
 check(!MenuBarSymbol.needsMonochrome("circle"), "circle is already a mono template")
 check(!MenuBarSymbol.needsMonochrome("circle.fill"), "circle.fill is already mono")
@@ -412,10 +410,10 @@ check(!OverlayPanelPolicy.excludeFromScreenCapture,
 do {
     let app = (try? String(contentsOfFile: "macos/OpenCastApp.swift", encoding: .utf8)) ?? ""
     let hud = (try? String(contentsOfFile: "macos/WindowUX.swift", encoding: .utf8)) ?? ""
-    let shell = (try? String(contentsOfFile: "macos/AppShell.swift", encoding: .utf8)) ?? ""
+    let panel = (try? String(contentsOfFile: "macos/IslandPanel.swift", encoding: .utf8)) ?? ""
     check(!app.contains("sharingType = .none") && !hud.contains("sharingType = .none"),
           "overlay windows are not marked sharingType none")
-    check(shell.contains("OverlayPanelPolicy.excludeFromScreenCapture"),
+    check(panel.contains("OverlayPanelPolicy.excludeFromScreenCapture"),
           "IslandPanel applies the capture-visibility policy")
 }
 
