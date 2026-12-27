@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Finds the launch step after which macOS stops showing OpenCast's windows. Started with
 /// OPENCAST_WINDOW_TRIAL=1 (./probe-settings.command does), OpenCast starts one part at a
@@ -19,38 +20,108 @@ enum LaunchTrial {
         }
     }
 
+    private static var opened: NSWindow?
+    private static var listed = false
+
+    /// The kind of window Settings uses, ordered front with nothing else done to it.
+    private static func plain(_ behavior: NSWindow.CollectionBehavior = [], content: NSView? = nil) {
+        closeOpened()
+        let window = PresentedWindow(
+            contentRect: NSRect(x: 600, y: 200, width: 680, height: 540),
+            styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.title = "OpenCast window check"
+        window.collectionBehavior.insert(behavior)
+        if let content { window.contentView = content }
+        opened = window
+    }
+
+    private static func closeOpened() {
+        opened?.close()
+        opened = nil
+    }
+
     private static let steps: [Step] = [
-        step("nothing started") {},
-        step("menu bar item") { OpenCastStatusBar.shared.install() },
-        step("clipboard history") { ClipboardHistory.shared.install() },
-        step("launcher panel created") { Model.shared.install() },
-        Step(name: "engine started") { next in
+        // Every part up to here passed one by one on macOS 27.2.1, also with the launcher
+        // shown and hidden, the Dock icon on and off, and the app activated.
+        Step(name: "launch, as before") { next in
+            OpenCastStatusBar.shared.install()
+            ClipboardHistory.shared.install()
+            Model.shared.install()
             // Off the main thread, as at a normal launch: hotkeys register back on it.
             DispatchQueue.global(qos: .userInitiated).async {
                 opencast_start(opencastCallback)
-                DispatchQueue.main.async { next() }
+                DispatchQueue.main.async {
+                    Model.shared.refreshSettings()
+                    Model.shared.ready = true
+                    Model.shared.show()
+                    Model.shared.search()
+                    next()
+                }
             }
         },
-        step("settings applied") {
-            Model.shared.refreshSettings()
-            Model.shared.ready = true
+        step("hotkeys checked, icons loaded") {
+            Model.shared.checkHotkeys()
+            Model.shared.prefetchAppIcons()
         },
-        step("launcher shown") {
+        step("snippets loaded") { SnippetExpander.shared.reload() },
+        step("config watched") {
+            ConfigWatcher.shared.start(configDir: Engine.call(["op": "configDir"])["path"] as? String ?? "")
+        },
+        step("calendar read") { if Schedule.shared.authorized { Schedule.shared.refresh(force: true) } },
+        step("warnings shown") {
+            Model.shared.showWarnings(Engine.call(["op": "warnings"])["warnings"] as? [String] ?? [])
+        },
+        step("launcher hidden for a window") {
             Model.shared.show()
-            Model.shared.search()
+            Model.shared.hide(openingWindow: true)
         },
-        step("launcher hidden") { Model.shared.hide() },
-        step("unhide called") { NSApp.unhide(nil) },
-        step("Dock icon on") { NSApp.setActivationPolicy(.regular) },
-        step("app activated") { NSApp.activate(ignoringOtherApps: true) },
-        step("Dock icon off") { NSApp.setActivationPolicy(.accessory) },
-        step("launcher shown again") { Model.shared.show() },
+        step("window that moves to this Space") {
+            plain([.moveToActiveSpace])
+            opened?.orderFrontRegardless()
+        },
+        step("window allowed over full screen") {
+            plain([.moveToActiveSpace, .fullScreenAuxiliary])
+            opened?.orderFrontRegardless()
+        },
+        step("window made key") {
+            plain()
+            opened?.makeKeyAndOrderFront(nil)
+        },
+        step("window made key, launcher up") {
+            Model.shared.show()
+            plain()
+            opened?.makeKeyAndOrderFront(nil)
+            opened?.orderFrontRegardless()
+        },
+        step("window opened by WindowPresenter") {
+            Model.shared.show()
+            plain()
+            if let opened { WindowPresenter.open(opened) }
+        },
+        step("that window closed") {
+            WindowPresenter.closed(opened)
+            closeOpened()
+        },
+        step("Settings form in a plain window") {
+            plain(content: NSHostingView(rootView: SettingsView(state: SettingsState.shared)))
+            opened?.orderFrontRegardless()
+        },
+        step("Settings values loaded") { SettingsState.shared.load() },
+        step("form closed") { closeOpened() },
+        step("window switcher dismissed") { WindowSwitcher.shared.dismiss() },
+        step("Settings opened") {
+            Model.shared.show()
+            Model.shared.hide(openingWindow: true)
+            SettingsWindowController.shared.show()
+        },
     ]
 
     static func start() {
         // Never leave a half-started copy behind.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 45) {
-            say("gave up after 45 s")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            say("gave up after 60 s")
             exit(1)
         }
         next(0)
@@ -72,9 +143,17 @@ enum LaunchTrial {
                 window.title = "OpenCast window check"
                 window.orderFrontRegardless()
                 after(0.5) {
-                    let panel = NSApp.windows.first { $0 is IslandPanel && $0.isVisible }
-                    let launcher = panel.map { WindowTrial.onScreen($0) ? ", launcher shown" : ", launcher NOT shown" } ?? ""
-                    say("\(WindowTrial.onScreen(window) ? "shown    " : "NOT shown") after: \(current.name)\(launcher)")
+                    let shown = WindowTrial.onScreen(window)
+                    let others = NSApp.windows.filter { $0.isVisible && $0 !== window && ($0 is IslandPanel || $0 is PresentedWindow) }
+                    let notes = others.map { other -> String in
+                        let name = other is IslandPanel ? "launcher" : "its window"
+                        return ", \(name) \(WindowTrial.onScreen(other) ? "shown" : "NOT shown")"
+                    }
+                    say("\(shown ? "shown    " : "NOT shown") after: \(current.name)\(notes.joined())")
+                    if !shown, !listed {
+                        listed = true
+                        WindowTrial.inventory().forEach { say("    \($0)") }
+                    }
                     window.close()
                     next(index + 1)
                 }

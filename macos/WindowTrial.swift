@@ -61,4 +61,13 @@ enum WindowTrial {
         let rows = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window.windowNumber)) as? [[String: Any]]
         return rows?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
     }
+
+    /// Every window this process has, for the log.
+    static func inventory() -> [String] {
+        NSApp.windows.map { window in
+            let size = "\(Int(window.frame.width))x\(Int(window.frame.height))"
+            let state = "visible \(window.isVisible), \(onScreen(window) ? "shown" : "NOT shown")"
+            return "\(type(of: window)) \(size) level \(window.level.rawValue) \(state)"
+        }
+    }
 }

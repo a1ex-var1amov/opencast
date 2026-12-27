@@ -18,6 +18,7 @@ enum WindowCheck {
             Telemetry.event("warn", "window check: \(window.title) NOT on screen: \(state(window))")
             guard !tried else { return }
             tried = true
+            WindowTrial.inventory().forEach { Telemetry.event("warn", "window check: has \($0)") }
             WindowTrial.run(report: { Telemetry.event("warn", "window check: \($0)") }, done: {
                 NSApp.setActivationPolicy(WindowPresenter.frontWindow() == nil ? .accessory : .regular)
             })
