@@ -32,7 +32,7 @@ enum WindowCheck {
 
     private static func state(_ window: NSWindow) -> String {
         let active: UInt64 = Spaces.activeMid() ?? 0
-        let space: UInt64 = window.windowNumber > 0 ? Spaces.spaceByWindow()[UInt32(window.windowNumber)] ?? 0 : 0
+        let space: UInt64 = CGWindowID(exactly: window.windowNumber).flatMap { Spaces.spaceByWindow()[$0] } ?? 0
         let fullscreen: Bool = Spaces.list().first { $0.mid == active }?.fullscreen ?? false
         let drawn: Bool = window.occlusionState.contains(.visible)
         var parts: [String] = []

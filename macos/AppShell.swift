@@ -75,10 +75,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // LSUIElement / .accessory has no default menu; Edit items make Cmd+C/V/X/A work in fields.
         Self.installEditMenu()
         sessionObservers = Self.watchSession()
-        if MainActor.assumeIsolated({ LaunchTrial.requested }) {
-            MainActor.assumeIsolated { LaunchTrial.start() }
+        if let mode = MainActor.assumeIsolated({ LaunchTrial.mode }) {
+            MainActor.assumeIsolated { LaunchTrial.start(mode) }
             return
         }
+        FirstWindow.show()
         WindowPresenter.didOpen = WindowCheck.opened
         WindowPresenter.didClose = WindowCheck.closed
         MainActor.assumeIsolated {

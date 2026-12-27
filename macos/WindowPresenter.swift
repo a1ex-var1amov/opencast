@@ -50,8 +50,8 @@ enum WindowPresenter {
     }
 
     /// A visible window the user can work in. The menu bar item and the overlays are
-    /// also in `NSApp.windows`, but they are borderless.
+    /// also in `NSApp.windows`, but they are borderless; `FirstWindow` is transparent.
     static func frontWindow(_ app: NSApplication = NSApp, except: NSWindow? = nil) -> NSWindow? {
-        app.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && $0 !== except }
+        app.windows.first { $0.isVisible && $0.alphaValue > 0 && $0.styleMask.contains(.titled) && $0 !== except }
     }
 }

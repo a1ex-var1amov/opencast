@@ -57,15 +57,16 @@ enum WindowTrial {
 
     /// What the window server shows, not what AppKit believes (`isVisible`).
     static func onScreen(_ window: NSWindow) -> Bool {
-        guard window.windowNumber > 0 else { return false }
-        let rows = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window.windowNumber)) as? [[String: Any]]
+        // Menu bar item windows can carry numbers that are not window server ids.
+        guard window.windowNumber > 0, let id = CGWindowID(exactly: window.windowNumber) else { return false }
+        let rows = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]]
         return rows?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
     }
 
     /// Every window this process has, for the log.
     static func inventory() -> [String] {
         NSApp.windows.map { window in
-            let size = "\(Int(window.frame.width))x\(Int(window.frame.height))"
+            let size = NSStringFromSize(window.frame.size)
             let state = "visible \(window.isVisible), \(onScreen(window) ? "shown" : "NOT shown")"
             return "\(type(of: window)) \(size) level \(window.level.rawValue) \(state)"
         }

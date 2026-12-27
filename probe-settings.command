@@ -25,17 +25,24 @@ ps -axo comm= | sed 's|.*/||' | sort -u |
 echo "  Stage Manager: $(defaults read com.apple.WindowManager GloballyEnabled 2>/dev/null || echo 0)"
 echo "== Windows a separate test program can show =="
 swiftc -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-  macos/WindowTrial.swift macos-tests/window-trial.swift -o target/tests/window-trial &&
+  macos/WindowTrial.swift macos/IslandPanel.swift macos/OverlayPanelPolicy.swift macos-tests/window-trial.swift -o target/tests/window-trial &&
   ./target/tests/window-trial
+echo "== The same, with a launcher panel opened first =="
+./target/tests/window-trial panel-first
 echo "== Running before =="
 running || echo "  none"
 
 pkill -x OpenCast 2>/dev/null
 sleep 1
-echo "== Windows OpenCast can show, one launch step at a time (about 25 s) =="
-rm -f target/tests/launch-trial.txt
-open -W -n --env OPENCAST_WINDOW_TRIAL=1 --stdout "$PWD/target/tests/launch-trial.txt" "$APP"
-cat target/tests/launch-trial.txt
+trial() {
+  rm -f target/tests/launch-trial.txt
+  open -W -n --env OPENCAST_WINDOW_TRIAL="$1" --stdout "$PWD/target/tests/launch-trial.txt" "$APP"
+  cat target/tests/launch-trial.txt 2>/dev/null || echo "  no answer"
+}
+echo "== OpenCast, launcher as its first window (4 launches) =="
+for n in 1 2 3 4; do trial launcher-first; done
+echo "== OpenCast with the fix (4 launches) =="
+for n in 1 2 3 4; do trial fixed; done
 LOGS="$HOME/Library/Logs/OpenCast"
 BEFORE=$(cat "$LOGS"/opencast.log*(N) /dev/null | wc -l)
 open "$APP"
@@ -52,13 +59,6 @@ for after in 2 4 6 8; do
   echo "== Windows ${after}s later =="
   ./target/tests/window-probe "$PID"
 done
-echo "== Where the main thread is =="
-sample "$PID" 1 -file target/tests/settings-sample.txt >/dev/null 2>&1
-grep -m1 -A12 'com.apple.main-thread' target/tests/settings-sample.txt | cut -c1-150
 echo "== Slow steps and errors since the restart =="
 cat "$LOGS"/opencast.log*(N) /dev/null | tail -n +"$((BEFORE + 1))" | grep -E 'WARN|ERROR' | cut -c1-420 | tail -40
-echo "== What macOS logged for OpenCast's windows =="
-/usr/bin/log show --last 25s --style compact --predicate \
-  "processID == $PID AND subsystem BEGINSWITH 'com.apple' AND (category == 'Window' OR eventMessage CONTAINS[c] 'window')" 2>/dev/null |
-  tail -n +2 | tail -25 | cut -c1-240
 echo "== Done. Is the Settings window visible on your screen now? =="
