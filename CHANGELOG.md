@@ -26,8 +26,8 @@ first tag is in `git log`.
 
 ### Fixed
 - The panel opens without waiting for the app you are in. It used to ask that app for its window title first, up to a second per question when the app was busy. The title now arrives after the panel is up.
-- Notes, Compare Models and Debug open the way Settings does, so they no longer fail to appear. A Dock icon shows while one is open.
-- Settings opened with ⌘, no longer races the panel closing.
+- Notes, Compare Models and Debug open the way Settings does. They used to hand focus back to the previous app at the same moment, and could stay behind it or not appear. A Dock icon shows while one is open.
+- The Dock icon goes away again after Settings closes. The menu bar item used to count as an open window.
 - Doctor, Keys and Welcome in the menu bar menu open while another command is running. Running a second command from the panel says the first is still running instead of doing nothing.
 - The launcher, Click Text overlay, and window HUD stay visible on displays that hide windows marked `sharingType = .none`, including remote Mac sessions. Those windows are capturable again.
 

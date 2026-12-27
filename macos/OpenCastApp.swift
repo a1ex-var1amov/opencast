@@ -587,8 +587,10 @@ final class Model {
         if case .args = mode { mode = .search }
         if case .output = mode { mode = .search }
         guard let launcher else { return }
-        openedFromInside = NSApp.isActive // launcher opened from Settings / a sticky / Notes
-        if let front = WindowManager.frontApp() { previousApp = front }
+        // Not `NSApp.isActive`: that is also true while only the non-activating panel has the keyboard.
+        let front = WindowManager.frontApp()
+        openedFromInside = front == nil // launcher opened from Settings / Notes
+        if let front { previousApp = front }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         guard let screen else { return }
         self.screen = screen
@@ -636,7 +638,7 @@ final class Model {
         seek?.orderOut(nil)
         // The panel never activates OpenCast, so the front app already has the keyboard
         // back. Only when one of our windows made us active is there focus to hand over.
-        guard NSApp.isActive, !fromBlur, !openingWindow else { return }
+        guard WindowManager.frontApp() == nil, !fromBlur, !openingWindow else { return }
         // Settings, Notes, stickies stay up (P11-1).
         let other = WindowPresenter.frontWindow()
         if openedFromInside, let other {

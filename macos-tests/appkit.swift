@@ -58,12 +58,17 @@ enum AppKitSettingsTests {
         let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
         island.contentView?.addSubview(field)
         island.setFrame(NSRect(x: 100, y: 100, width: 400, height: 120), display: true)
-        check(!app.isActive, "OpenCast is not active before the panel opens")
+        /// `isActive` also turns true for a non-activating panel with the keyboard; the system's
+        /// own record of the front app is what menus, pasting and focus follow.
+        func front() -> NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
+        let before = front()
+        print("  info front app: \(before?.localizedName ?? "none")")
+        check(before != nil && before != .current, "another app is in front before the panel opens")
         island.presentWithoutActivating()
         pump()
         check(island.isVisible, "panel is up")
         check(island.isKeyWindow, "panel has the keyboard")
-        check(!app.isActive, "opening the panel does not activate OpenCast")
+        check(front() == before, "opening the panel leaves that app in front")
         island.makeFirstResponder(field)
         press("a", code: 0, in: island)
         check(island.fieldEditor(false, for: nil)?.string == "a", "typing reaches the field while another app is active")
@@ -73,7 +78,7 @@ enum AppKitSettingsTests {
         check(island.fieldEditor(false, for: nil)?.string == "abc", "⌘V pastes into the field while another app is active")
         island.orderOut(nil)
         pump()
-        check(!island.isKeyWindow && !app.isActive, "closing the panel leaves nothing to hand back")
+        check(!island.isKeyWindow && !app.isActive && front() == before, "closing the panel leaves nothing to hand back")
 
         // MARK: Every titled window comes up over an open panel, whatever state the app is in
 
