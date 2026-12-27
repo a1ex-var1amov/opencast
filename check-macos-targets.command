@@ -35,6 +35,10 @@ for t in $TARGETS; do
   fi
 done
 
+echo "== typecheck the window probes =="
+swiftc -typecheck -parse-as-library macos-tests/window-probe.swift || fail=1
+swiftc -typecheck -parse-as-library macos/WindowTrial.swift macos-tests/window-trial.swift || fail=1
+
 echo "== panel logic tests =="
 ./test-swift.command || fail=1
 echo "== AppKit window tests (real windows) =="

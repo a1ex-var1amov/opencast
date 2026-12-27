@@ -18,6 +18,15 @@ echo "== Copies on this Mac =="
   grep -v "/dist/\|/target/" | sort -u | while read -r copy; do
     echo "  $copy, built $(stat -f %Sm "$copy/Contents/MacOS/OpenCast" 2>/dev/null)"
   done
+echo "== Window managers and menu bar tools running =="
+ps -axo comm= | sed 's|.*/||' | sort -u |
+  grep -iE '^(aerospace|yabai|amethyst|rectangle|hammerspoon|magnet|moom|bettertouchtool|swish|loop|raycast|alttab|borders|sketchybar|bartender|ice|thaw|hidden bar|stay|lasso|divvy|spaceman|omniwm|glazewm|swindler|phoenix|contexts|witch|displaylink)' |
+  sed 's/^/  /' || true
+echo "  Stage Manager: $(defaults read com.apple.WindowManager GloballyEnabled 2>/dev/null || echo 0)"
+echo "== Windows a separate test program can show =="
+swiftc -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+  macos/WindowTrial.swift macos-tests/window-trial.swift -o target/tests/window-trial &&
+  ./target/tests/window-trial
 echo "== Running before =="
 running || echo "  none"
 
@@ -33,8 +42,9 @@ PID=$(running | awk 'NR == 1 { print $1 }')
 echo "== Windows before Settings =="
 ./target/tests/window-probe "$PID"
 open -a "$APP" "opencast://run/builtin:settings"
-for after in 2 4 6; do
+for after in 2 4 6 8; do
   sleep 2
+  [ "$after" -lt 8 ] || continue # the check inside OpenCast needs the time
   echo "== Windows ${after}s later =="
   ./target/tests/window-probe "$PID"
 done
