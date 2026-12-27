@@ -94,7 +94,7 @@ struct LauncherView: View {
     }
 
     @ViewBuilder private var panelFill: some View {
-        if reduceTransparency || Theme.file.glass == false || LaunchTrial.omits("material") {
+        if reduceTransparency || Theme.file.glass == false {
             Theme.island(scheme)
         } else {
             // ponytail: thinMaterial reads clearer than ultraThin; opaque island when Reduce transparency.
@@ -535,7 +535,6 @@ struct LauncherView: View {
         case .search, .list: break
         default: return
         }
-        guard !LaunchTrial.omits("focus") else { return }
         focused = true
         DispatchQueue.main.async {
             let appearance = Theme.nsAppearance(preference: model.themePreference)

@@ -116,8 +116,6 @@ final class ClipboardHistory {
 
     func install() {
         guard timer == nil else { return }
-        // The probe's comparison: everything on the main thread during launch, as it was.
-        let late = !LaunchTrial.omits("fixclip")
         Task.detached {
             let path = (Engine.call(["op": "configDir"])["path"] as? String)
                 ?? (NSHomeDirectory() + "/.config/opencast")
@@ -128,36 +126,18 @@ final class ClipboardHistory {
             for dir in [media, thumbs] {
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             }
-            let saved = late && !LaunchTrial.omits("clipload") ? Self.read(store) : []
+            let saved = Self.read(store)
             await MainActor.run {
                 let shared = ClipboardHistory.shared
                 shared.mediaDir = media
                 shared.thumbDir = thumbs
-                // No store unless the history was read: saving would replace it with nothing.
-                if !LaunchTrial.omits("clipload") {
-                    shared.storeURL = store
-                    shared.fill(late ? saved : Self.read(store))
-                    shared.pruneRetention()
+                shared.storeURL = store
+                shared.fill(saved)
+                shared.pruneRetention()
+                shared.poll()
+                shared.timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+                    MainActor.assumeIsolated { ClipboardHistory.shared.poll() }
                 }
-                // Reading the clipboard waits for the app that owns it. Not while the launcher
-                // is coming up for the first time.
-                if late {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                        MainActor.assumeIsolated { ClipboardHistory.shared.watch() }
-                    }
-                } else {
-                    shared.watch()
-                }
-            }
-        }
-    }
-
-    private func watch() {
-        guard timer == nil else { return }
-        if !LaunchTrial.omits("clippoll") {
-            poll()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
-                MainActor.assumeIsolated { ClipboardHistory.shared.poll() }
             }
         }
     }

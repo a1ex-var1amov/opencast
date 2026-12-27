@@ -14,10 +14,6 @@ final class PresentedWindow: NSWindow {
 /// Not `@MainActor`: Settings opens from AppKit menu actions, which are on the
 /// main thread but not always on the MainActor executor.
 enum WindowPresenter {
-    /// Set at launch to `WindowCheck`, which this file cannot name: the tests compile it alone.
-    static var didOpen: ((NSWindow) -> Void)?
-    static var didClose: ((NSWindow?) -> Void)?
-
     static func open(_ window: NSWindow, app: NSApplication = NSApp) {
         // The app must be unhidden and regular before the window can be keyed.
         app.unhide(nil)
@@ -38,12 +34,10 @@ enum WindowPresenter {
         for island in app.windows where island is IslandPanel && island.isVisible {
             island.orderOut(nil)
         }
-        didOpen?(window)
     }
 
     /// Back to menu-bar-only once the last window closes. Call from `windowWillClose`.
     static func closed(_ window: NSWindow?, app: NSApplication = NSApp) {
-        didClose?(window)
         if frontWindow(app, except: window) == nil {
             app.setActivationPolicy(.accessory)
         }

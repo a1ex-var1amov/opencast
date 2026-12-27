@@ -75,12 +75,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // LSUIElement / .accessory has no default menu; Edit items make Cmd+C/V/X/A work in fields.
         Self.installEditMenu()
         sessionObservers = Self.watchSession()
-        if LaunchTrial.mode != nil {
-            MainActor.assumeIsolated { LaunchTrial.start() }
-            return
-        }
-        WindowPresenter.didOpen = WindowCheck.opened
-        WindowPresenter.didClose = WindowCheck.closed
         MainActor.assumeIsolated {
             Model.shared.install()
             OpenCastStatusBar.shared.install()
