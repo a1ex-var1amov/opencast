@@ -40,7 +40,7 @@ enum LaunchTrial {
         if !omits("search") { Model.shared.search() }
         if !omits("icons") { Model.shared.prefetchAppIcons() }
         // Late enough for the clipboard history, which starts a second after launch.
-        after(1.8) {
+        after(2.8) {
             let small = NSWindow(
                 contentRect: NSRect(x: 200, y: 200, width: 320, height: 120),
                 styleMask: [.titled, .closable], backing: .buffered, defer: false

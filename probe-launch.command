@@ -1,7 +1,7 @@
 #!/bin/zsh -l
 # How often do OpenCast's windows stay off screen after a launch? Starts OpenCast many times
-# with and without the two changes that should prevent it, then with parts of the clipboard
-# history left out. See macos/LaunchTrial.swift.
+# as it is, then with every screenshot read again, which is the launch that failed most. See
+# macos/LaunchTrial.swift.
 cd "$(dirname "$0")"
 APP="$HOME/Applications/OpenCast.app"
 [ -d "$APP" ] || { echo "no $APP: run ./build-app.command first"; exit 1; }
@@ -38,14 +38,9 @@ count() { # <label> <launches> <parts left out>
 }
 
 echo "== macOS $(sw_vers -productVersion), source $(git log -1 --format=%h 2>/dev/null) =="
-count "before, neither change" 6 fixtext,fixclip
-count "no suggestions window, only" 12 fixclip
-count "clipboard history later, only" 12 fixtext
-count "both changes, as in this build" 12 none
-echo "== Before, without one part of the clipboard history =="
-count "saved history not loaded" 6 fixtext,fixclip,clipload
-count "clipboard not read" 6 fixtext,fixclip,clippoll
-count "screenshots not scanned" 6 fixtext,fixclip,clipshots
+count "normal launch" 12 none
+count "every screenshot read again" 15 knownshots
+count "the same, without the two earlier changes" 15 knownshots,fixtext,fixclip
 echo "== What macOS logged in the first launch that failed =="
 head -20 "$OUT/hidden.log"
 open "$APP"

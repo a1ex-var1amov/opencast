@@ -1,6 +1,8 @@
 import AppKit
 import CryptoKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Vision
 
 /// Clipboard + screenshot history (Raycast/Alfred-style): originals, thumbs, OCR, pin/delete.
@@ -84,6 +86,10 @@ final class ClipboardHistory {
     private var thumbDir: URL?
     private var thumbCache: [String: NSImage] = [:]
     private var saveTask: Task<Void, Never>?
+    /// Thumbnails and text recognition, one picture at a time. As a task per screenshot they
+    /// took every thread Swift tasks have, and on macOS 27.2.1 launches doing that left the
+    /// app's later windows off screen.
+    private nonisolated static let pictures = DispatchQueue(label: "dev.opencast.clipboard.pictures", qos: .utility)
     private var knownShotPaths: Set<String> = []
     private var shotScanRunning = false
     private var dirWatchers: [DispatchSourceFileSystemObject] = []
@@ -543,22 +549,17 @@ final class ClipboardHistory {
         let thumbName = "\(id.dropFirst(5)).jpg"
         let mediaURL = mediaDir.appendingPathComponent(mediaName)
         let thumbURL = thumbDir.appendingPathComponent(thumbName)
-        Task.detached {
+        Self.pictures.async {
             try? data.write(to: mediaURL)
-            let thumb = Self.makeThumb(from: data)
-            if let thumb, let tiff = thumb.tiffRepresentation,
-               let rep = NSBitmapImageRep(data: tiff),
-               let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
-            {
-                try? jpg.write(to: thumbURL)
+            if let thumb = Self.thumb(from: CGImageSourceCreateWithData(data as CFData, nil)) {
+                Self.writeJPEG(thumb, to: thumbURL)
             }
-            let ocr = Self.ocr(data: data)
-            await MainActor.run {
-                ClipboardHistory.shared.push(Entry(
-                    id: id, kind: .image, text: nil, mediaFile: mediaName, thumbFile: thumbName,
-                    filePath: nil, ocrText: ocr, contentHash: hash, pinned: false, at: Date()
-                ))
-            }
+            let entry = Entry(
+                id: id, kind: .image, text: nil, mediaFile: mediaName, thumbFile: thumbName,
+                filePath: nil, ocrText: Self.ocr(CGImageSourceCreateWithData(data as CFData, nil)),
+                contentHash: hash, pinned: false, at: Date()
+            )
+            DispatchQueue.main.async { ClipboardHistory.shared.push(entry) }
         }
     }
 
@@ -611,7 +612,9 @@ final class ClipboardHistory {
         if initial {
             knownShotPaths = Set(found.map(\.path))
             // Index newest 30 as shots if not already present.
-            for url in found.prefix(30) {
+            let newest = found.prefix(30)
+            dropOldShots(keeping: Set(newest.map(\.path)))
+            for url in newest {
                 ingestShot(url, skipIfKnown: false)
             }
             return
@@ -629,28 +632,24 @@ final class ClipboardHistory {
         if skipIfKnown, entries.contains(where: { $0.contentHash == hash || $0.filePath == path }) {
             return
         }
-        if entries.contains(where: { $0.filePath == path }) { return }
+        // The probe reads every screenshot again, the most work a launch can have, and keeps nothing.
+        let probing = LaunchTrial.omits("knownshots")
+        if !probing, entries.contains(where: { $0.filePath == path }) { return }
         let id = "shot:\(UUID().uuidString)"
         let thumbName = "\(id.dropFirst(5)).jpg"
         guard let thumbDir else { return }
         let thumbURL = thumbDir.appendingPathComponent(thumbName)
         let at = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-        Task.detached {
-            let thumb = Self.makeThumb(from: url)
-            if let thumb, let tiff = thumb.tiffRepresentation,
-               let rep = NSBitmapImageRep(data: tiff),
-               let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
-            {
-                try? jpg.write(to: thumbURL)
-            }
-            let data = try? Data(contentsOf: url)
-            let ocr = data.flatMap { Self.ocr(data: $0) }
-            await MainActor.run {
-                ClipboardHistory.shared.push(Entry(
-                    id: id, kind: .shot, text: nil, mediaFile: nil, thumbFile: thumbName,
-                    filePath: path, ocrText: ocr, contentHash: hash, pinned: false, at: at
-                ))
-            }
+        Self.pictures.async {
+            let thumb = Self.thumb(from: CGImageSourceCreateWithURL(url as CFURL, nil))
+            if let thumb, !probing { Self.writeJPEG(thumb, to: thumbURL) }
+            let ocr = Self.ocr(CGImageSourceCreateWithURL(url as CFURL, nil))
+            guard !probing else { return }
+            let entry = Entry(
+                id: id, kind: .shot, text: nil, mediaFile: nil, thumbFile: thumbName,
+                filePath: path, ocrText: ocr, contentHash: hash, pinned: false, at: at
+            )
+            DispatchQueue.main.async { ClipboardHistory.shared.push(entry) }
         }
     }
 
@@ -732,7 +731,20 @@ final class ClipboardHistory {
     private func pruneRetention() {
         let cutoff = Date().addingTimeInterval(-Double(retentionDays) * 86400)
         entries.removeAll { e in
-            guard !e.pinned, e.at < cutoff else { return false }
+            // Old screenshots wait for the scan: it lists the newest ones whatever their age, so
+            // dropping them here had every launch recognize their text again.
+            guard !e.pinned, e.kind != .shot, e.at < cutoff else { return false }
+            removeFiles(e)
+            thumbCache.removeValue(forKey: e.id)
+            return true
+        }
+        scheduleSave()
+    }
+
+    private func dropOldShots(keeping paths: Set<String>) {
+        let cutoff = Date().addingTimeInterval(-Double(retentionDays) * 86400)
+        entries.removeAll { e in
+            guard e.kind == .shot, !e.pinned, e.at < cutoff, !paths.contains(e.filePath ?? "") else { return false }
             removeFiles(e)
             thumbCache.removeValue(forKey: e.id)
             return true
@@ -797,36 +809,32 @@ final class ClipboardHistory {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    // ImageIO, not NSImage drawing: `lockFocus` is AppKit drawing and belongs on the main thread.
+
     nonisolated private static func makeThumb(from url: URL) -> NSImage? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return makeThumb(from: data)
+        guard let image = thumb(from: CGImageSourceCreateWithURL(url as CFURL, nil)) else { return nil }
+        // Pixels for a Retina screen; the row works in points.
+        return NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2))
     }
 
-    nonisolated private static func makeThumb(from data: Data) -> NSImage? {
-        guard let src = NSImage(data: data) else { return nil }
-        let maxEdge: CGFloat = 128
-        let size = src.size
-        guard size.width > 0, size.height > 0 else { return src }
-        let scale = min(1, maxEdge / max(size.width, size.height))
-        let target = NSSize(width: size.width * scale, height: size.height * scale)
-        let out = NSImage(size: target)
-        out.lockFocus()
-        src.draw(
-            in: NSRect(origin: .zero, size: target),
-            from: NSRect(origin: .zero, size: size),
-            operation: .copy,
-            fraction: 1
-        )
-        out.unlockFocus()
-        return out
+    nonisolated private static func thumb(from source: CGImageSource?) -> CGImage? {
+        guard let source else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 256,
+        ] as [CFString: Any] as CFDictionary)
     }
 
-    nonisolated private static func ocr(data: Data) -> String? {
-        guard let img = NSImage(data: data),
-              let tiff = img.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let cg = rep.cgImage
-        else { return nil }
+    nonisolated private static func writeJPEG(_ image: CGImage, to url: URL) {
+        guard let out = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return }
+        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.7] as [CFString: Any] as CFDictionary)
+        CGImageDestinationFinalize(out)
+    }
+
+    nonisolated private static func ocr(_ source: CGImageSource?) -> String? {
+        guard let source, let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .fast
         request.usesLanguageCorrection = false

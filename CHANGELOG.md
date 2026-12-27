@@ -25,6 +25,7 @@ first tag is in `git log`.
 ## Unreleased
 
 ### Fixed
+- Launching no longer recognizes the text in up to 30 old screenshots every time. Screenshots older than a week were dropped at launch and read again right after, all at once. They are now kept while they are among the newest, and read one at a time.
 - Results follow each keystroke. Typing used to wait a fixed 50 ms, then search on the thread that draws the panel.
 - Changing a setting no longer freezes the window. Each change used to scan the Mac for apps; it now uses the saved list, and **Reload Commands** looks for new apps.
 - The window switcher answers key presses on its own thread, so typing in other apps does not wait when OpenCast is busy.
