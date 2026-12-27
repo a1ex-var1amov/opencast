@@ -12,7 +12,7 @@ final class NotesEditorController: NSObject, NSWindowDelegate {
     func show(noteId: String? = nil) {
         state.reload(select: noteId)
         if window == nil {
-            let w = NSWindow(
+            let w = PresentedWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 760, height: 500),
                 styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
@@ -28,12 +28,12 @@ final class NotesEditorController: NSObject, NSWindowDelegate {
             window = w
         }
         applyPin()
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window { WindowPresenter.open(window) }
     }
 
     func windowWillClose(_ notification: Notification) {
         state.flush()
+        WindowPresenter.closed(window)
     }
 
     /// Keep the notes window above other apps (remembered).
@@ -53,17 +53,17 @@ final class NotesEditorController: NSObject, NSWindowDelegate {
 @MainActor
 final class StickyNotes: NSObject, NSWindowDelegate {
     static let shared = StickyNotes()
-    private var windows: [String: NSWindow] = [:]
+    private var windows: [String: NSPanel] = [:]
 
     func open(id: String, title: String, body: String) {
         if let w = windows[id] {
-            w.makeKeyAndOrderFront(nil)
+            w.presentWithoutActivating()
             return
         }
         let state = StickyState(id: id, title: title, body: body)
         let w = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 260),
-            styleMask: [.titled, .closable, .resizable, .utilityWindow, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable, .utilityWindow, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -84,8 +84,7 @@ final class StickyNotes: NSObject, NSWindowDelegate {
         w.contentView = NSHostingView(rootView: StickyView(state: state))
         w.delegate = self
         windows[id] = w
-        NSApp.activate(ignoringOtherApps: true)
-        w.makeKeyAndOrderFront(nil)
+        w.presentWithoutActivating()
     }
 
     func windowWillClose(_ notification: Notification) {

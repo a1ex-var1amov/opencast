@@ -280,15 +280,12 @@ final class LargeType {
         close()
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let screen = NSScreen.main else { return }
-        let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let w = IslandPanel() // takes the key that closes it
+        w.setFrame(screen.frame, display: false)
         w.level = .screenSaver
-        w.backgroundColor = .clear
-        w.isOpaque = false
-        w.ignoresMouseEvents = false
-        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        w.hasShadow = false
         w.contentView = NSHostingView(rootView: LargeTypeView(text: text) { LargeType.shared.close() })
-        w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        w.presentWithoutActivating()
         window = w
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { _ in
             MainActor.assumeIsolated { LargeType.shared.close() }

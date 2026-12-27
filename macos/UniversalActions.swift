@@ -302,7 +302,7 @@ enum UniversalActions {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = move ? "Move Here" : "Copy Here"
-        model.keepOnBlurOnce = true
+        model.activateForDialog()
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         var failed = 0
         for f in files {

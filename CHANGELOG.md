@@ -25,9 +25,14 @@ first tag is in `git log`.
 ## Unreleased
 
 ### Fixed
+- The panel opens without waiting for the app you are in. It used to ask that app for its window title first, up to a second per question when the app was busy. The title now arrives after the panel is up.
+- Notes, Compare Models and Debug open the way Settings does. They used to hand focus back to the previous app at the same moment, and could stay behind it or not appear. A Dock icon shows while one is open.
+- The Dock icon goes away again after Settings closes. The menu bar item used to count as an open window.
+- Doctor, Keys and Welcome in the menu bar menu open while another command is running. Running a second command from the panel says the first is still running instead of doing nothing.
 - The launcher, Click Text overlay, and window HUD stay visible on displays that hide windows marked `sharingType = .none`, including remote Mac sessions. Those windows are capturable again.
 
 ### Changed
+- The panel takes the keyboard without activating OpenCast. The app you were in stays active, so closing the panel or pasting has no focus to give back.
 - CI no longer compiles the Intel slice. `./release.command` still builds a universal dmg.
 - Pull requests run CI once. A second push run for the same commit could leave a cancelled macOS job on the pull request.
 - **Click Text** reads on-screen Accessibility labels (same permission as the

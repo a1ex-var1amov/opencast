@@ -19,7 +19,7 @@ Installed binary (this machine, 2026-11-17): `~/Applications/OpenCast.app`, 18 M
 ```mermaid
 flowchart TB
     subgraph ui [SwiftUI panel]
-        AppShell[AppShell IslandPanel]
+        AppShell[AppShell, IslandPanel, WindowPresenter]
         Model[Model in OpenCastApp.swift]
         Views[LauncherView ChatView Settings Notes Seek]
         WM[WindowManager AX plus Spaces]
@@ -77,7 +77,7 @@ flowchart TB
 
 ### Panel
 
-`IslandPanel` (`macos/AppShell.swift`) is one borderless `NSPanel`, level 25, `canJoinAllSpaces` + `fullScreenAuxiliary`, created once and shown with `orderOut` / `makeKeyAndOrderFront`. It is not recreated per hotkey. It is not a non-activating panel: `show()` calls `NSApp.activate` and, on the first show of a session, animates down from the top of the screen for 160 ms (`OpenCastApp.show`). Later shows snap the frame, then still activate the app. Hide calls `NSApp.hide` when no other OpenCast window is up.
+`IslandPanel` (`macos/IslandPanel.swift`) is one borderless, non-activating `NSPanel`, level 25, `canJoinAllSpaces` + `fullScreenAuxiliary`, created once and shown with `presentWithoutActivating`. It takes the keyboard while the app you were in stays active, so hiding it has no focus to hand back. `show()` puts the panel up first and asks the front app about its window afterwards, off the main thread. Settings, Notes, Compare Models and Debug are titled windows and all open and close through `WindowPresenter`, which makes the app regular (Dock icon) while one is up. File dialogs and Quick Look activate the app first (`activateForDialog`).
 
 `LauncherView` switches on `Model.Mode`: search/list, actions, args, output, chat. The result list draws 8 rows (`listStart` window), not the full hit list.
 

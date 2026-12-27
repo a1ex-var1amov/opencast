@@ -15,7 +15,7 @@ final class CompareController: NSObject, NSWindowDelegate {
             state.prompt = prompt
         }
         if window == nil {
-            let w = NSWindow(
+            let w = PresentedWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 980, height: 620),
                 styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
@@ -30,13 +30,13 @@ final class CompareController: NSObject, NSWindowDelegate {
             w.delegate = self
             window = w
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window { WindowPresenter.open(window) }
         if state.canSend, prompt?.isEmpty == false { state.send() }
     }
 
     func windowWillClose(_ notification: Notification) {
         state.stopAll()
+        WindowPresenter.closed(window)
     }
 
     /// Route `ai` events for our requests. Returns true when handled.

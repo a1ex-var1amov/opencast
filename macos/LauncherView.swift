@@ -538,7 +538,7 @@ struct LauncherView: View {
         focused = true
         DispatchQueue.main.async {
             let appearance = Theme.nsAppearance(preference: model.themePreference)
-            if let editor = NSApp.keyWindow?.fieldEditor(false, for: nil) as? NSTextView {
+            if let editor = model.launcher?.fieldEditor(false, for: nil) as? NSTextView {
                 if let appearance {
                     editor.appearance = appearance
                     appearance.performAsCurrentDrawingAppearance {

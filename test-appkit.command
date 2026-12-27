@@ -6,7 +6,7 @@ command -v swiftc >/dev/null || { echo "swiftc not found (Xcode command-line too
 ARCH=$(uname -m)
 mkdir -p target/tests
 swiftc -O -parse-as-library -target "${ARCH}-apple-macos14.0" \
-  macos/SettingsPresentation.swift macos/MenuBarSymbol.swift macos/OverlayPanelPolicy.swift \
+  macos/WindowPresenter.swift macos/IslandPanel.swift macos/MenuBarSymbol.swift macos/OverlayPanelPolicy.swift \
   macos-tests/appkit.swift \
-  -o target/tests/appkit-settings || exit 1
-./target/tests/appkit-settings
+  -o target/tests/appkit-windows || exit 1
+./target/tests/appkit-windows

@@ -186,22 +186,22 @@ enum WindowManager {
         return (w, f)
     }
 
-    /// Name shown under Move Left / snap rows — the window that would move.
-    /// Window title when AX works; otherwise the app name.
-    static func targetWindowLabel(for app: NSRunningApplication?) -> String? {
-        guard let app else { return nil }
-        let appName = app.localizedName ?? ""
-        guard accessibilityTrusted, let window = focusedWindow(pid: app.processIdentifier) else {
-            return WindowTarget.label(windowTitle: "", appName: appName)
-        }
-        return WindowTarget.label(windowTitle: title(of: window), appName: appName)
+    /// Title and frame of the window a snap would move. Safe off the main thread, which is
+    /// where it belongs: a hung app takes a second to not answer.
+    nonisolated static func readTarget(pid: pid_t) -> (title: String, frame: Rect?) {
+        guard PermissionAccess.accessibilityWorks(), let window = focusedWindow(pid: pid) else { return ("", nil) }
+        return (title(of: window), frame(of: window))
     }
 
     /// Whether the screen holding `app`'s window (else the main screen) is
     /// taller than wide, i.e. a rotated monitor.
     static func isPortraitScreen(for app: NSRunningApplication?) -> Bool {
+        isPortraitScreen(holding: app.flatMap { readTarget(pid: $0.processIdentifier).frame })
+    }
+
+    static func isPortraitScreen(holding f: Rect?) -> Bool {
         var screen = NSScreen.main
-        if accessibilityTrusted, let app, let w = focusedWindow(pid: app.processIdentifier), let f = frame(of: w) {
+        if let f {
             let c = CGPoint(x: f.x + f.w / 2, y: f.y + f.h / 2)
             screen = orderedScreens().first { $0.frameTopLeft.contains(c) } ?? screen
         }
@@ -342,7 +342,7 @@ enum WindowManager {
         }
     }
 
-    static func focusedWindow(pid: pid_t) -> AXUIElement? {
+    nonisolated static func focusedWindow(pid: pid_t) -> AXUIElement? {
         let app = ax(pid)
         var value: CFTypeRef?
         if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success,
@@ -356,28 +356,28 @@ enum WindowManager {
         return allWindows(pid: pid).first
     }
 
-    private static func ax(_ pid: pid_t) -> AXUIElement {
+    nonisolated private static func ax(_ pid: pid_t) -> AXUIElement {
         timed(AXUIElementCreateApplication(pid))
     }
 
     /// `as?` on CFTypeRef always succeeds at compile time. The type id is the real check.
-    private static func axElement(_ value: CFTypeRef) -> AXUIElement? {
+    nonisolated private static func axElement(_ value: CFTypeRef) -> AXUIElement? {
         guard CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
     }
 
-    private static func axValue(_ value: CFTypeRef) -> AXValue? {
+    nonisolated private static func axValue(_ value: CFTypeRef) -> AXValue? {
         guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         return (value as! AXValue)
     }
 
     /// A hung app returns in 1s (`cannotComplete`) instead of freezing the main thread.
-    private static func timed(_ element: AXUIElement) -> AXUIElement {
+    nonisolated private static func timed(_ element: AXUIElement) -> AXUIElement {
         AXUIElementSetMessagingTimeout(element, 1.0)
         return element
     }
 
-    private static func allWindows(pid: pid_t) -> [AXUIElement] {
+    nonisolated private static func allWindows(pid: pid_t) -> [AXUIElement] {
         let app = ax(pid)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
@@ -391,7 +391,7 @@ enum WindowManager {
         }
     }
 
-    private static func frame(of window: AXUIElement) -> Rect? {
+    nonisolated private static func frame(of window: AXUIElement) -> Rect? {
         var posValue: CFTypeRef?
         var sizeValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(timed(window), kAXPositionAttribute as CFString, &posValue) == .success,
@@ -468,7 +468,7 @@ enum WindowManager {
         return (value as? Bool) ?? false
     }
 
-    private static func title(of window: AXUIElement) -> String {
+    nonisolated private static func title(of window: AXUIElement) -> String {
         var value: CFTypeRef?
         AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &value)
         return value as? String ?? ""

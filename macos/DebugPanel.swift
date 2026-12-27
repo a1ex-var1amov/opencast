@@ -13,7 +13,7 @@ final class DebugPanelController: NSObject, NSWindowDelegate {
     func show() {
         dispatchPrecondition(condition: .onQueue(.main))
         if window == nil {
-            let w = NSWindow(
+            let w = PresentedWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
                 styleMask: [.titled, .closable, .resizable, .miniaturizable],
                 backing: .buffered,
@@ -26,12 +26,12 @@ final class DebugPanelController: NSObject, NSWindowDelegate {
             w.center()
             window = w
         }
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if let window { WindowPresenter.open(window) }
         start()
     }
 
     func windowWillClose(_ notification: Notification) {
+        WindowPresenter.closed(window)
         timer?.invalidate()
         timer = nil
     }

@@ -234,7 +234,7 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource {
     func show(_ urls: [URL]) {
         guard !urls.isEmpty, let panel = QLPreviewPanel.shared() else { return }
         self.urls = urls
-        Model.shared.keepOnBlurOnce = true
+        Model.shared.activateForDialog()
         panel.dataSource = self
         panel.reloadData()
         if panel.isVisible {
