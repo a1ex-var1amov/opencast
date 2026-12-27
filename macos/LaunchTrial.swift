@@ -21,6 +21,7 @@ enum LaunchTrial {
             say("gave-up")
             exit(1)
         }
+        IslandPanel.plainEditor = !omits("fixtext")
         Model.shared.install()
         if omits("content") { NSApp.windows.filter { $0 is IslandPanel }.forEach { $0.contentView = NSView() } }
         if !omits("menubar") { OpenCastStatusBar.shared.install() }
@@ -38,7 +39,8 @@ enum LaunchTrial {
         if !omits("launcher") { Model.shared.show() }
         if !omits("search") { Model.shared.search() }
         if !omits("icons") { Model.shared.prefetchAppIcons() }
-        after(0.6) {
+        // Late enough for the clipboard history, which starts a second after launch.
+        after(1.8) {
             let small = NSWindow(
                 contentRect: NSRect(x: 200, y: 200, width: 320, height: 120),
                 styleMask: [.titled, .closable], backing: .buffered, defer: false

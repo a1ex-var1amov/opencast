@@ -35,6 +35,26 @@ final class IslandPanel: NSPanel {
 
     override var canBecomeKey: Bool { !refusesKey }
     override var canBecomeMain: Bool { false }
+
+    /// Off only while ./probe-launch.command compares.
+    static var plainEditor = true
+
+    /// The search field takes command names, not prose. With the system's spelling and
+    /// completion on, macOS attaches its suggestions window (`SPRoundedWindow`) to this panel
+    /// as the field gets the keyboard.
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        let editor = super.fieldEditor(createFlag, for: object)
+        guard Self.plainEditor, let text = editor as? NSTextView else { return editor }
+        text.isAutomaticTextCompletionEnabled = false
+        text.isContinuousSpellCheckingEnabled = false
+        text.isAutomaticSpellingCorrectionEnabled = false
+        text.isGrammarCheckingEnabled = false
+        text.isAutomaticTextReplacementEnabled = false
+        text.isAutomaticQuoteSubstitutionEnabled = false
+        text.isAutomaticDashSubstitutionEnabled = false
+        if #available(macOS 14.0, *) { text.inlinePredictionType = .no }
+        return editor
+    }
 }
 
 extension NSPanel {

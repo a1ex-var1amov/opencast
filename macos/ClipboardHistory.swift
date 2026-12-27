@@ -114,28 +114,54 @@ final class ClipboardHistory {
 
     func install() {
         guard timer == nil else { return }
+        // The probe's comparison: everything on the main thread during launch, as it was.
+        let late = !LaunchTrial.omits("fixclip")
         Task.detached {
             let path = (Engine.call(["op": "configDir"])["path"] as? String)
                 ?? (NSHomeDirectory() + "/.config/opencast")
-            await MainActor.run {
-                let root = URL(fileURLWithPath: path)
-                let shared = ClipboardHistory.shared
-                shared.storeURL = root.appendingPathComponent("clipboard.json")
-                shared.mediaDir = root.appendingPathComponent("clipboard-media")
-                shared.thumbDir = root.appendingPathComponent("clipboard-thumbs")
-                for dir in [shared.mediaDir, shared.thumbDir].compactMap({ $0 }) {
-                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                }
-                shared.load()
-                shared.pruneRetention()
-                shared.poll()
-                shared.scanScreenshots(initial: true)
-                shared.timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
-                    MainActor.assumeIsolated { ClipboardHistory.shared.poll() }
-                }
-                // Screenshot folders: watch for changes instead of listing them every 2 s.
-                shared.watchScreenshotDirs()
+            let root = URL(fileURLWithPath: path)
+            let store = root.appendingPathComponent("clipboard.json")
+            let media = root.appendingPathComponent("clipboard-media")
+            let thumbs = root.appendingPathComponent("clipboard-thumbs")
+            for dir in [media, thumbs] {
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             }
+            let saved = late && !LaunchTrial.omits("clipload") ? Self.read(store) : []
+            await MainActor.run {
+                let shared = ClipboardHistory.shared
+                shared.mediaDir = media
+                shared.thumbDir = thumbs
+                // No store unless the history was read: saving would replace it with nothing.
+                if !LaunchTrial.omits("clipload") {
+                    shared.storeURL = store
+                    shared.fill(late ? saved : Self.read(store))
+                    shared.pruneRetention()
+                }
+                // Reading the clipboard waits for the app that owns it. Not while the launcher
+                // is coming up for the first time.
+                if late {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        MainActor.assumeIsolated { ClipboardHistory.shared.watch() }
+                    }
+                } else {
+                    shared.watch()
+                }
+            }
+        }
+    }
+
+    private func watch() {
+        guard timer == nil else { return }
+        if !LaunchTrial.omits("clippoll") {
+            poll()
+            timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+                MainActor.assumeIsolated { ClipboardHistory.shared.poll() }
+            }
+        }
+        if !LaunchTrial.omits("clipshots") {
+            scanScreenshots(initial: true)
+            // Screenshot folders: watch for changes instead of listing them every 2 s.
+            watchScreenshotDirs()
         }
     }
 
@@ -723,12 +749,14 @@ final class ClipboardHistory {
         }
     }
 
-    private func load() {
-        guard let url = storeURL,
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([Entry].self, from: data)
-        else { return }
-        entries = Array(decoded.prefix(maxEntries))
+    private nonisolated static func read(_ url: URL) -> [Entry] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+    }
+
+    private func fill(_ saved: [Entry]) {
+        guard !saved.isEmpty else { return }
+        entries = Array(saved.prefix(maxEntries))
         knownShotPaths = Set(entries.compactMap { $0.kind == .shot ? $0.filePath : nil })
     }
 

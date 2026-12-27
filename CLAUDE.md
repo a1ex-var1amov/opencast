@@ -71,8 +71,8 @@ macOS first; `crates/opencast-core` must stay portable (no platform UI deps).
  text); the terminal needs Accessibility. Run it before releasing a scan change.
 - `./probe-settings.command` — restarts the build in ~/Applications, opens Settings and prints
  which copy runs, its windows, and what it logged. For "Settings does not show" reports.
-- `./probe-launch.command` — starts OpenCast many times with one part left out, to find what keeps
- its windows off screen in some launches
+- `./probe-launch.command` — starts OpenCast many times and counts the launches after which
+ macOS keeps its windows off screen
 - `./smoke.command` — fmt, tests, clippy, panel logic tests, then OpenCast Doctor
   on the real config
 - The FFI crate only compiles for macOS (Linux builds a stub), so FFI and Swift
