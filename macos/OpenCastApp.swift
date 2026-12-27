@@ -2575,9 +2575,8 @@ final class Model {
     /// Alfred's Universal Actions: what can be done with the selected text or files.
     func showSelectionActions() {
         // From a hotkey the panel is down: the app in front is the one with the selection.
-        if launcher?.isVisible != true, !NSApp.isActive, let front = WindowManager.frontApp() {
+        if launcher?.isVisible != true, let front = WindowManager.frontApp() {
             previousApp = front
-            refreshWindowTargetLabel()
         }
         let app = previousApp
         // AX read (main actor, fast); Finder's file selection needs AppleScript, off the main thread.
