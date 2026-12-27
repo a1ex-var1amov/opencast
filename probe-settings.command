@@ -27,22 +27,11 @@ echo "== Windows a separate test program can show =="
 swiftc -parse-as-library -target "$(uname -m)-apple-macos14.0" \
   macos/WindowTrial.swift macos/IslandPanel.swift macos/OverlayPanelPolicy.swift macos-tests/window-trial.swift -o target/tests/window-trial &&
   ./target/tests/window-trial
-echo "== The same, with a launcher panel opened first =="
-./target/tests/window-trial panel-first
 echo "== Running before =="
 running || echo "  none"
 
 pkill -x OpenCast 2>/dev/null
 sleep 1
-trial() {
-  rm -f target/tests/launch-trial.txt
-  open -W -n --env OPENCAST_WINDOW_TRIAL="$1" --stdout "$PWD/target/tests/launch-trial.txt" "$APP"
-  cat target/tests/launch-trial.txt 2>/dev/null || echo "  no answer"
-}
-echo "== OpenCast, launcher as its first window (4 launches) =="
-for n in 1 2 3 4; do trial launcher-first; done
-echo "== OpenCast with the fix (4 launches) =="
-for n in 1 2 3 4; do trial fixed; done
 LOGS="$HOME/Library/Logs/OpenCast"
 BEFORE=$(cat "$LOGS"/opencast.log*(N) /dev/null | wc -l)
 open "$APP"

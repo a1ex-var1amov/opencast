@@ -606,8 +606,10 @@ final class Model {
         launcher.invalidateShadow()
         launcher.presentWithoutActivating()
         // Asks other apps, so only once the panel is up.
-        refreshWindowTarget()
-        refreshTrust()
+        if !LaunchTrial.omits("ax") {
+            refreshWindowTarget()
+            refreshTrust()
+        }
         // What the open actually did, now and a beat later: a hotkey that "does nothing" is
         // either a panel that never came up or one that was taken down again.
         Diagnostics.log("open: \(panelState())")
@@ -1531,8 +1533,10 @@ final class Model {
                 }
                 DragSnap.shared.setEnabled(drag)
                 WindowGlyphs.reset()
-                StayAwakeController.shared.configure(raw["stayAwake"] as? [String: Any] ?? [:])
-                WindowSwitcher.shared.configure(raw["windowSwitcher"] as? [String: Any] ?? [:])
+                if !LaunchTrial.omits("awake") { StayAwakeController.shared.configure(raw["stayAwake"] as? [String: Any] ?? [:]) }
+                if !LaunchTrial.omits("switcher") {
+                    WindowSwitcher.shared.configure(raw["windowSwitcher"] as? [String: Any] ?? [:])
+                }
                 if let f = raw["focus"] as? [String: Any] {
                     Model.shared.focusApps = f["apps"] as? [String] ?? []
                     Model.shared.focusMinutes = f["minutes"] as? Int ?? 25

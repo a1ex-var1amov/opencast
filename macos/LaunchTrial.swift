@@ -1,22 +1,30 @@
 import AppKit
 
-/// A launch that opens the launcher, a small window and Settings, prints which of them reached
-/// the screen, and quits. ./probe-settings.command runs it several times, with
-/// OPENCAST_WINDOW_TRIAL=launcher-first (no `FirstWindow`) and =fixed (as in a normal launch).
+/// A launch that opens the launcher and a small window, prints whether the small window
+/// reached the screen, and quits. ./probe-launch.command starts it many times with
+/// OPENCAST_WINDOW_TRIAL=omit:<parts>, leaving parts of the launch out, to find the one that
+/// makes macOS 27.2.1 keep OpenCast's windows off screen in some launches.
 @MainActor
 enum LaunchTrial {
-    static var mode: String? { ProcessInfo.processInfo.environment["OPENCAST_WINDOW_TRIAL"] }
+    nonisolated static let mode = ProcessInfo.processInfo.environment["OPENCAST_WINDOW_TRIAL"]
+    nonisolated private static let left: Set<String> = {
+        guard let mode, mode.hasPrefix("omit:") else { return [] }
+        return Set(mode.dropFirst("omit:".count).split(separator: ",").map(String.init))
+    }()
 
-    static func start(_ mode: String) {
+    /// Always false in a normal launch.
+    nonisolated static func omits(_ part: String) -> Bool { left.contains(part) }
+
+    static func start() {
         // Never leave a half-started copy behind.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-            say("gave up after 15 s")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            say("gave-up")
             exit(1)
         }
-        if mode != "launcher-first" { FirstWindow.show() }
         Model.shared.install()
-        OpenCastStatusBar.shared.install()
-        ClipboardHistory.shared.install()
+        if omits("content") { NSApp.windows.filter { $0 is IslandPanel }.forEach { $0.contentView = NSView() } }
+        if !omits("menubar") { OpenCastStatusBar.shared.install() }
+        if !omits("clipboard") { ClipboardHistory.shared.install() }
         // Off the main thread, as at a normal launch: hotkeys register back on it.
         DispatchQueue.global(qos: .userInitiated).async {
             opencast_start(opencastCallback)
@@ -25,10 +33,11 @@ enum LaunchTrial {
     }
 
     private static func launched() {
-        Model.shared.refreshSettings()
+        if !omits("settings") { Model.shared.refreshSettings() }
         Model.shared.ready = true
-        Model.shared.show()
-        Model.shared.search()
+        if !omits("launcher") { Model.shared.show() }
+        if !omits("search") { Model.shared.search() }
+        if !omits("icons") { Model.shared.prefetchAppIcons() }
         after(0.6) {
             let small = NSWindow(
                 contentRect: NSRect(x: 200, y: 200, width: 320, height: 120),
@@ -37,32 +46,19 @@ enum LaunchTrial {
             small.isReleasedWhenClosed = false
             small.title = "OpenCast window check"
             small.orderFrontRegardless()
-            after(0.5) {
-                let first = shown(NSApp.windows.first { $0 is IslandPanel && $0.isVisible })
-                let second = shown(small)
-                small.close()
-                Model.shared.hide(openingWindow: true)
-                SettingsWindowController.shared.show()
-                after(0.8) {
-                    let settings = shown(NSApp.windows.first { $0 is PresentedWindow })
-                    say("launcher \(first), small window \(second), Settings \(settings)")
-                    NSApp.terminate(nil)
-                }
+            after(0.4) {
+                say(WindowTrial.onScreen(small) ? "shown" : "hidden")
+                NSApp.terminate(nil)
             }
         }
-    }
-
-    private static func shown(_ window: NSWindow?) -> String {
-        guard let window else { return "missing" }
-        return WindowTrial.onScreen(window) ? "shown" : "NOT shown"
     }
 
     private static func after(_ seconds: Double, _ work: @escaping @MainActor () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated { work() } }
     }
 
-    nonisolated private static func say(_ line: String) {
-        print("  \(line)")
+    nonisolated private static func say(_ result: String) {
+        print("\(result) \(ProcessInfo.processInfo.processIdentifier)")
         fflush(stdout)
     }
 }
