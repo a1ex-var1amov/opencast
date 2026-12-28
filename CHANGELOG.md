@@ -4,25 +4,7 @@ Roughly [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 git tags and match `Cargo.toml` plus `macos/Info.plist`. History before the
 first tag is in `git log`.
 
-## 0.2.25
-
-### Added
-- **Window switcher**: hold Option-Tab for every window on this screen, Option-` for the front app, Control-Option-Tab for this Space, and Control-Option-` for the screen under the pointer. Tab moves, release focuses, Escape cancels. While it is open, W closes, M minimizes, and Q quits. Command-Tab still switches apps. Settings → General chooses Hold or Search, and Thumbnails, Icons, or Titles. The list keeps titled windows that are on screen, plus minimized ones.
-- **Lid Closed**: Stay Awake can keep a session running with the lid shut. Settings → Stay Awake asks once for an administrator password, then runs only `pmset disablesleep`. Sleep in the Apple menu does nothing while it is on. Quitting OpenCast turns it off. A force-quit leaves it on until the next launch.
-- **Stay Awake sessions and triggers**: type `awake 45m`, `awake until 18:30`
-  or `awake while Zoom` for a custom end. A session now survives a restart of
-  OpenCast. Keep Display On holds the screen as well as the Mac, Appear Active
-  nudges the pointer after two minutes without input, and `battery_floor`
-  stops everything on a low battery. Triggers in the new Settings → Stay Awake
-  pane start it by themselves: an app running, the power adapter, an external
-  display, a Wi-Fi network (asks for Location, which macOS requires for the
-  network name), a schedule, a battery level. Choosing Off while a trigger
-  holds keeps it off until the trigger's conditions reset.
-
-### Fixed
-- Settings opens again on macOS 27, including after a click on the Dock or taskbar icon. The window is shown first and the settings form is attached on the next turn, so the window server can composite it. Opening Settings no longer hides the app out from under that window.
-
-## Unreleased
+## 0.2.26
 
 ### Removed
 - The screenshot history and its **Search Screenshots** command. OpenCast listed your screenshots at every launch, drew a thumbnail and recognized the text for up to 30 of them, and on macOS 27.2.1 Settings and other windows then often stayed off screen. Pinned screenshots stay in the clipboard history as files, your screenshot files are not touched, and **Paste Latest Screenshot** now looks for the newest one when you run it.
@@ -43,6 +25,28 @@ first tag is in `git log`.
 - The panel takes the keyboard without activating OpenCast. The app you were in stays active, so closing the panel or pasting has no focus to give back.
 - CI no longer compiles the Intel slice. `./release.command` still builds a universal dmg.
 - Pull requests run CI once. A second push run for the same commit could leave a cancelled macOS job on the pull request.
+
+## 0.2.25
+
+### Added
+- **Window switcher**: hold Option-Tab for every window on this screen, Option-` for the front app, Control-Option-Tab for this Space, and Control-Option-` for the screen under the pointer. Tab moves, release focuses, Escape cancels. While it is open, W closes, M minimizes, and Q quits. Command-Tab still switches apps. Settings → General chooses Hold or Search, and Thumbnails, Icons, or Titles. The list keeps titled windows that are on screen, plus minimized ones.
+- **Lid Closed**: Stay Awake can keep a session running with the lid shut. Settings → Stay Awake asks once for an administrator password, then runs only `pmset disablesleep`. Sleep in the Apple menu does nothing while it is on. Quitting OpenCast turns it off. A force-quit leaves it on until the next launch.
+- **Stay Awake sessions and triggers**: type `awake 45m`, `awake until 18:30`
+  or `awake while Zoom` for a custom end. A session now survives a restart of
+  OpenCast. Keep Display On holds the screen as well as the Mac, Appear Active
+  nudges the pointer after two minutes without input, and `battery_floor`
+  stops everything on a low battery. Triggers in the new Settings → Stay Awake
+  pane start it by themselves: an app running, the power adapter, an external
+  display, a Wi-Fi network (asks for Location, which macOS requires for the
+  network name), a schedule, a battery level. Choosing Off while a trigger
+  holds keeps it off until the trigger's conditions reset.
+
+### Fixed
+- Settings opens again on macOS 27, including after a click on the Dock or taskbar icon. The window is shown first and the settings form is attached on the next turn, so the window server can composite it. Opening Settings no longer hides the app out from under that window.
+
+## Unreleased
+
+### Changed
 - **Click Text** reads on-screen Accessibility labels (same permission as the
   hyper key), highlights whole controls, and presses them with `AXPress`. No
   screenshot and no Screen Recording. Caps Lock tap advances the next match
