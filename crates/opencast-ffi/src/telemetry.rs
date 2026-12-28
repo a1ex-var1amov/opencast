@@ -221,7 +221,10 @@ fn sync_panic_line(msg: &str) {
 pub fn release_stay_awake() {
     let cb = *CLEANUP.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(cb) = cb {
-        let _ = std::panic::catch_unwind(cb);
+        // Rust 1.100 and older do not accept an `extern "C" fn` here without the closure;
+        // Clippy 1.101 calls it redundant.
+        #[allow(clippy::redundant_closure)]
+        let _ = std::panic::catch_unwind(|| cb());
     }
 }
 

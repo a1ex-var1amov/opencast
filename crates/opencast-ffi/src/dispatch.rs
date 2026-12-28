@@ -68,6 +68,7 @@ pub fn dispatch(engine: &Engine, request: &str) -> String {
                 "confirmDestructive": engine.config.general.confirm_destructive,
             })
         }
+        "hotkey" => serde_json::json!({ "hotkey": engine.config.general.hotkey }),
         "warnings" => serde_json::json!({ "warnings": engine.warnings }),
         "apps" => serde_json::json!({ "paths": engine.app_paths() }),
         "preview" => {

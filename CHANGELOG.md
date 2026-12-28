@@ -4,6 +4,28 @@ Roughly [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 git tags and match `Cargo.toml` plus `macos/Info.plist`. History before the
 first tag is in `git log`.
 
+## 0.2.26
+
+### Removed
+- The screenshot history and its **Search Screenshots** command. OpenCast listed your screenshots at every launch, drew a thumbnail and recognized the text for up to 30 of them, and on macOS 27.2.1 Settings and other windows then often stayed off screen. Pinned screenshots stay in the clipboard history as files, your screenshot files are not touched, and **Paste Latest Screenshot** now looks for the newest one when you run it.
+
+### Fixed
+- Results follow each keystroke. Typing used to wait a fixed 50 ms, then search on the thread that draws the panel.
+- Changing a setting no longer freezes the window. Each change used to scan the Mac for apps; it now uses the saved list, and **Reload Commands** looks for new apps.
+- The window switcher answers key presses on its own thread, so typing in other apps does not wait when OpenCast is busy.
+- Window outlines and reading the selected text for AI commands no longer hold up the panel when the app you are in is slow to answer.
+- The menu bar menu opens without reading the Keychain.
+- The panel opens without waiting for the app you are in. It used to ask that app for its window title first, up to a second per question when the app was busy. The title now arrives after the panel is up.
+- Notes, Compare Models and Debug open the way Settings does. They used to hand focus back to the previous app at the same moment, and could stay behind it or not appear. A Dock icon shows while one is open.
+- The Dock icon goes away again after Settings closes. The menu bar item used to count as an open window.
+- Doctor, Keys and Welcome in the menu bar menu open while another command is running. Running a second command from the panel says the first is still running instead of doing nothing.
+- The launcher, Click Text overlay, and window HUD stay visible on displays that hide windows marked `sharingType = .none`, including remote Mac sessions. Those windows are capturable again.
+
+### Changed
+- The panel takes the keyboard without activating OpenCast. The app you were in stays active, so closing the panel or pasting has no focus to give back.
+- CI no longer compiles the Intel slice. `./release.command` still builds a universal dmg.
+- Pull requests run CI once. A second push run for the same commit could leave a cancelled macOS job on the pull request.
+
 ## 0.2.25
 
 ### Added
@@ -24,17 +46,7 @@ first tag is in `git log`.
 
 ## Unreleased
 
-### Fixed
-- The panel opens without waiting for the app you are in. It used to ask that app for its window title first, up to a second per question when the app was busy. The title now arrives after the panel is up.
-- Notes, Compare Models and Debug open the way Settings does. They used to hand focus back to the previous app at the same moment, and could stay behind it or not appear. A Dock icon shows while one is open.
-- The Dock icon goes away again after Settings closes. The menu bar item used to count as an open window.
-- Doctor, Keys and Welcome in the menu bar menu open while another command is running. Running a second command from the panel says the first is still running instead of doing nothing.
-- The launcher, Click Text overlay, and window HUD stay visible on displays that hide windows marked `sharingType = .none`, including remote Mac sessions. Those windows are capturable again.
-
 ### Changed
-- The panel takes the keyboard without activating OpenCast. The app you were in stays active, so closing the panel or pasting has no focus to give back.
-- CI no longer compiles the Intel slice. `./release.command` still builds a universal dmg.
-- Pull requests run CI once. A second push run for the same commit could leave a cancelled macOS job on the pull request.
 - **Click Text** reads on-screen Accessibility labels (same permission as the
   hyper key), highlights whole controls, and presses them with `AXPress`. No
   screenshot and no Screen Recording. Caps Lock tap advances the next match

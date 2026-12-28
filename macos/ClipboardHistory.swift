@@ -1,15 +1,20 @@
 import AppKit
 import CryptoKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Vision
 
-/// Clipboard + screenshot history (Raycast/Alfred-style): originals, thumbs, OCR, pin/delete.
+/// Clipboard history (Raycast/Alfred-style): originals, thumbs, OCR, pin/delete.
 @MainActor
 final class ClipboardHistory {
     static let shared = ClipboardHistory()
 
     enum Kind: String, Codable {
-        case text, image, file, shot
+        case text, image, file
+        /// A screenshot found on disk. No longer collected: `read` turns pinned ones into files
+        /// and `pruneRetention` drops the rest. Still declared, or a history that holds one would not decode.
+        case shot
     }
 
     struct Entry: Codable {
@@ -78,16 +83,13 @@ final class ClipboardHistory {
     private var entries: [Entry] = []
     private var changeCount = -1
     private var timer: Timer?
-    private var shotTimer: Timer?
     private var storeURL: URL?
     private var mediaDir: URL?
     private var thumbDir: URL?
     private var thumbCache: [String: NSImage] = [:]
     private var saveTask: Task<Void, Never>?
-    private var knownShotPaths: Set<String> = []
-    private var shotScanRunning = false
-    private var dirWatchers: [DispatchSourceFileSystemObject] = []
-    private var shotRescan: Task<Void, Never>?
+    /// Thumbnails and text recognition of copied pictures, one at a time.
+    private nonisolated static let pictures = DispatchQueue(label: "dev.opencast.clipboard.pictures", qos: .utility)
     private let maxEntries = 200
     private let maxChars = 8_000
     private let retentionDays = 7
@@ -117,24 +119,25 @@ final class ClipboardHistory {
         Task.detached {
             let path = (Engine.call(["op": "configDir"])["path"] as? String)
                 ?? (NSHomeDirectory() + "/.config/opencast")
+            let root = URL(fileURLWithPath: path)
+            let store = root.appendingPathComponent("clipboard.json")
+            let media = root.appendingPathComponent("clipboard-media")
+            let thumbs = root.appendingPathComponent("clipboard-thumbs")
+            for dir in [media, thumbs] {
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            }
+            let saved = Self.read(store)
             await MainActor.run {
-                let root = URL(fileURLWithPath: path)
                 let shared = ClipboardHistory.shared
-                shared.storeURL = root.appendingPathComponent("clipboard.json")
-                shared.mediaDir = root.appendingPathComponent("clipboard-media")
-                shared.thumbDir = root.appendingPathComponent("clipboard-thumbs")
-                for dir in [shared.mediaDir, shared.thumbDir].compactMap({ $0 }) {
-                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                }
-                shared.load()
+                shared.mediaDir = media
+                shared.thumbDir = thumbs
+                shared.storeURL = store
+                shared.fill(saved)
                 shared.pruneRetention()
                 shared.poll()
-                shared.scanScreenshots(initial: true)
                 shared.timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
                     MainActor.assumeIsolated { ClipboardHistory.shared.poll() }
                 }
-                // Screenshot folders: watch for changes instead of listing them every 2 s.
-                shared.watchScreenshotDirs()
             }
         }
     }
@@ -142,10 +145,6 @@ final class ClipboardHistory {
     func shutdown() {
         timer?.invalidate()
         timer = nil
-        shotTimer?.invalidate()
-        shotTimer = nil
-        for w in dirWatchers { w.cancel() }
-        dirWatchers = []
         saveTask?.cancel()
         saveNow()
     }
@@ -158,7 +157,7 @@ final class ClipboardHistory {
         entries.first { $0.id == id }?.ocrText
     }
 
-    /// The file behind an entry (copied file, screenshot, stored image), for Quick Look.
+    /// The file behind an entry (copied file, stored image), for Quick Look.
     func fileURL(for id: String) -> URL? {
         guard let e = entries.first(where: { $0.id == id }) else { return nil }
         if let path = e.filePath { return URL(fileURLWithPath: path) }
@@ -176,7 +175,7 @@ final class ClipboardHistory {
             let t = e.text ?? ""
             facts.append(("Length", "\(t.count) characters"))
             return PreviewData(id: id, title: "Text", text: String(t.prefix(6000)), image: nil, path: nil, facts: facts)
-        case .image, .shot, .file:
+        case .image, .file, .shot:
             let url = fileURL(for: id)
             var image: NSImage?
             if let url, ["png", "jpg", "jpeg", "tiff", "tif", "heic", "gif", "webp"].contains(url.pathExtension.lowercased()) {
@@ -199,7 +198,7 @@ final class ClipboardHistory {
         guard let e = entries.first(where: { $0.id == id }), !thumbLoading.contains(id) else { return nil }
         thumbLoading.insert(id)
         let thumbURL = e.thumbFile.flatMap { name in thumbDir?.appendingPathComponent(name) }
-        let fileURL = (e.kind == .shot || e.kind == .file) ? e.filePath.map { URL(fileURLWithPath: $0) } : nil
+        let fileURL = e.kind == .file ? e.filePath.map { URL(fileURLWithPath: $0) } : nil
         let mediaURL = e.mediaFile.flatMap { name in mediaDir?.appendingPathComponent(name) }
         Task.detached(priority: .userInitiated) {
             var img: NSImage?
@@ -242,25 +241,26 @@ final class ClipboardHistory {
             return false
         case .file, .shot:
             guard let path = e.filePath else { return false }
-            let url = URL(fileURLWithPath: path)
             if plainText {
                 return board.setString(path, forType: .string)
             }
-            if let data = try? Data(contentsOf: url),
-               ["png", "jpg", "jpeg", "tif", "tiff", "gif", "webp"].contains(url.pathExtension.lowercased())
-            {
-                let type: NSPasteboard.PasteboardType =
-                    url.pathExtension.lowercased() == "png" ? .png : .tiff
-                if type == .png || url.pathExtension.lowercased().hasPrefix("tif") {
-                    return board.setData(data, forType: type)
-                }
-                if let img = NSImage(data: data), let tiff = img.tiffRepresentation {
-                    return board.setData(tiff, forType: .tiff)
-                }
-            }
-            board.writeObjects([url as NSURL])
-            return true
+            return Self.write(URL(fileURLWithPath: path), to: board)
         }
+    }
+
+    /// A picture goes on the pasteboard as pixels, any other file as the file.
+    private static func write(_ url: URL, to board: NSPasteboard) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if ["png", "jpg", "jpeg", "tif", "tiff", "gif", "webp"].contains(ext),
+           let data = try? Data(contentsOf: url)
+        {
+            if ext == "png" { return board.setData(data, forType: .png) }
+            if ext.hasPrefix("tif") { return board.setData(data, forType: .tiff) }
+            if let img = NSImage(data: data), let tiff = img.tiffRepresentation {
+                return board.setData(tiff, forType: .tiff)
+            }
+        }
+        return board.writeObjects([url as NSURL])
     }
 
     func copyOnly(_ id: String) -> Bool {
@@ -328,10 +328,13 @@ final class ClipboardHistory {
         thumbCache.removeValue(forKey: entry.id)
     }
 
-    func pasteLatestScreenshot() -> String? {
-        let shot = entries.first { $0.kind == .shot && $0.filePath != nil }
-        guard let shot, restoreToPasteboard(shot.id) else { return nil }
-        return shot.id
+    /// Puts the newest screenshot on the pasteboard. Looks for it only now, and off the main
+    /// thread: listing the Desktop can wait on a permission prompt.
+    func copyLatestScreenshot() async -> Bool {
+        guard let url = await Task.detached(operation: { Self.newestScreenshot() }).value else { return false }
+        let board = NSPasteboard.general
+        board.clearContents()
+        return Self.write(url, to: board)
     }
 
     static func isBrowseQuery(_ query: String) -> Bool {
@@ -342,29 +345,11 @@ final class ClipboardHistory {
             || q == "paste"
     }
 
-    static func isShotsQuery(_ query: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return q == "shots" || q.hasPrefix("shots ")
-            || q == "screenshots" || q.hasPrefix("screenshots ")
-            || q == "screenshot" || q.hasPrefix("screenshot ")
-    }
-
     func merge(into commands: [Command], query: String) -> [Command] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let browsingClip = Self.isBrowseQuery(q)
-        let browsingShots = Self.isShotsQuery(q)
         let needle: String = {
             if q.hasPrefix("clipboard") {
                 return String(q.dropFirst("clipboard".count)).trimmingCharacters(in: .whitespaces)
-            }
-            if q.hasPrefix("screenshots") {
-                return String(q.dropFirst("screenshots".count)).trimmingCharacters(in: .whitespaces)
-            }
-            if q.hasPrefix("screenshot") {
-                return String(q.dropFirst("screenshot".count)).trimmingCharacters(in: .whitespaces)
-            }
-            if q.hasPrefix("shots") {
-                return String(q.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             }
             if q.hasPrefix("clip") {
                 return String(q.dropFirst(4)).trimmingCharacters(in: .whitespaces)
@@ -377,17 +362,11 @@ final class ClipboardHistory {
         }()
         // Root search stays commands-only (like Raycast): scanning up to 200 entries
         // of text/OCR on every keystroke was slow and pushed clipboard rows above the
-        // command you were typing. Type `clip …` / `shots …` to search history.
-        guard browsingClip || browsingShots else { return commands }
+        // command you were typing. Type `clip …` to search history.
+        guard Self.isBrowseQuery(q) else { return commands }
 
         var rows: [Command] = []
         for e in entries {
-            if browsingShots, e.kind != .shot { continue }
-            if browsingClip, e.kind == .shot { continue }
-            if !browsingClip, !browsingShots, e.kind == .shot {
-                // Root search: include shots only when needle hits OCR/name.
-            }
-
             let title: String
             let subtitle: String
             let hay: String
@@ -416,11 +395,7 @@ final class ClipboardHistory {
                 title = name
                 subtitle = "Clipboard · file · \(ago(e.at))" + (e.pinned ? " · pinned" : "")
             case .shot:
-                let name = (e.filePath as NSString?)?.lastPathComponent ?? "Screenshot"
-                hay = (name + " " + (e.ocrText ?? "")).lowercased()
-                if !needle.isEmpty, !hay.contains(needle) { continue }
-                title = name
-                subtitle = "Screenshot · \(ago(e.at))" + (e.pinned ? " · pinned" : "")
+                continue
             }
             rows.append(Command(
                 id: e.id,
@@ -517,160 +492,37 @@ final class ClipboardHistory {
         let thumbName = "\(id.dropFirst(5)).jpg"
         let mediaURL = mediaDir.appendingPathComponent(mediaName)
         let thumbURL = thumbDir.appendingPathComponent(thumbName)
-        Task.detached {
+        Self.pictures.async {
             try? data.write(to: mediaURL)
-            let thumb = Self.makeThumb(from: data)
-            if let thumb, let tiff = thumb.tiffRepresentation,
-               let rep = NSBitmapImageRep(data: tiff),
-               let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
-            {
-                try? jpg.write(to: thumbURL)
+            if let thumb = Self.thumb(from: CGImageSourceCreateWithData(data as CFData, nil)) {
+                Self.writeJPEG(thumb, to: thumbURL)
             }
-            let ocr = Self.ocr(data: data)
-            await MainActor.run {
-                ClipboardHistory.shared.push(Entry(
-                    id: id, kind: .image, text: nil, mediaFile: mediaName, thumbFile: thumbName,
-                    filePath: nil, ocrText: ocr, contentHash: hash, pinned: false, at: Date()
-                ))
-            }
+            let entry = Entry(
+                id: id, kind: .image, text: nil, mediaFile: mediaName, thumbFile: thumbName,
+                filePath: nil, ocrText: Self.ocr(CGImageSourceCreateWithData(data as CFData, nil)),
+                contentHash: hash, pinned: false, at: Date()
+            )
+            DispatchQueue.main.async { ClipboardHistory.shared.push(entry) }
         }
     }
 
-    private func scanScreenshots(initial: Bool) {
-        // Desktop and the screencapture folder are TCC-protected: listing them can
-        // block on a permission prompt. Never do it on the main thread — Carbon hotkey
-        // registration waits there, and a wedged main thread means no panel, no keys.
-        guard !shotScanRunning else { return }
-        shotScanRunning = true
-        Task.detached(priority: .utility) {
-            let found = Self.newestShots(limit: initial ? 80 : 40)
-            await MainActor.run {
-                ClipboardHistory.shared.shotScanRunning = false
-                ClipboardHistory.shared.applyShotScan(found, initial: initial)
-            }
-        }
-    }
-
-    /// Pure file walking, off the main actor.
-    private nonisolated static func newestShots(limit: Int) -> [URL] {
-        let dirs = Self.screenshotDirs()
-        let fm = FileManager.default
-        var found: [URL] = []
-        for dir in dirs {
-            guard let items = try? fm.contentsOfDirectory(
-                at: dir,
-                includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
+    private nonisolated static func newestScreenshot() -> URL? {
+        var newest: (url: URL, at: Date)?
+        for dir in screenshotDirs() {
+            let items = (try? FileManager.default.contentsOfDirectory(
+                at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]
+            )) ?? []
             for url in items {
-                let ext = url.pathExtension.lowercased()
-                guard ["png", "jpg", "jpeg", "heic"].contains(ext) else { continue }
+                guard ["png", "jpg", "jpeg", "heic"].contains(url.pathExtension.lowercased()) else { continue }
+                // The Desktop holds other pictures too; a screenshot folder does not.
                 let name = url.lastPathComponent.lowercased()
-                // Prefer screenshot-like names unless on Desktop we only take Screen Shot / Screenshot
-                let looksShot = name.contains("screenshot") || name.contains("screen shot")
-                    || name.contains("cleanshot")
+                let looksShot = ["screenshot", "screen shot", "cleanshot"].contains { name.contains($0) }
                 if dir.lastPathComponent == "Desktop", !looksShot { continue }
-                found.append(url)
+                let at = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                if let at, at > newest?.at ?? .distantPast { newest = (url, at) }
             }
         }
-        found.sort {
-            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return a > b
-        }
-        return Array(found.prefix(limit))
-    }
-
-    private func applyShotScan(_ found: [URL], initial: Bool) {
-        if initial {
-            knownShotPaths = Set(found.map(\.path))
-            // Index newest 30 as shots if not already present.
-            for url in found.prefix(30) {
-                ingestShot(url, skipIfKnown: false)
-            }
-            return
-        }
-        for url in found {
-            if knownShotPaths.contains(url.path) { continue }
-            knownShotPaths.insert(url.path)
-            ingestShot(url, skipIfKnown: true)
-        }
-    }
-
-    private func ingestShot(_ url: URL, skipIfKnown: Bool) {
-        let path = url.path
-        let hash = Self.hashString("shot:" + path)
-        if skipIfKnown, entries.contains(where: { $0.contentHash == hash || $0.filePath == path }) {
-            return
-        }
-        if entries.contains(where: { $0.filePath == path }) { return }
-        let id = "shot:\(UUID().uuidString)"
-        let thumbName = "\(id.dropFirst(5)).jpg"
-        guard let thumbDir else { return }
-        let thumbURL = thumbDir.appendingPathComponent(thumbName)
-        let at = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-        Task.detached {
-            let thumb = Self.makeThumb(from: url)
-            if let thumb, let tiff = thumb.tiffRepresentation,
-               let rep = NSBitmapImageRep(data: tiff),
-               let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
-            {
-                try? jpg.write(to: thumbURL)
-            }
-            let data = try? Data(contentsOf: url)
-            let ocr = data.flatMap { Self.ocr(data: $0) }
-            await MainActor.run {
-                ClipboardHistory.shared.push(Entry(
-                    id: id, kind: .shot, text: nil, mediaFile: nil, thumbFile: thumbName,
-                    filePath: path, ocrText: ocr, contentHash: hash, pinned: false, at: at
-                ))
-            }
-        }
-    }
-
-    /// Re-list the screenshot folders when their directory entries change.
-    private func watchScreenshotDirs() {
-        // Belt and braces: a slow rescan catches a folder that changed location.
-        shotTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
-            MainActor.assumeIsolated { ClipboardHistory.shared.scanScreenshots(initial: false) }
-        }
-        // `open()` on a TCC-protected folder (Desktop) blocks until the user answers a
-        // permission prompt — and that prompt may never appear for an accessory app.
-        // Do the opens off the main thread: hotkey registration waits there, and a
-        // blocked main thread means no panel and no keys.
-        Task.detached(priority: .utility) {
-            let fds = Self.openShotDirs(Self.screenshotDirs())
-            await MainActor.run { ClipboardHistory.shared.installShotWatchers(fds) }
-        }
-    }
-
-    private nonisolated static func openShotDirs(_ dirs: [URL]) -> [Int32] {
-        dirs.compactMap { dir in
-            let fd = open(dir.path, O_EVTONLY)
-            return fd >= 0 ? fd : nil
-        }
-    }
-
-    private func installShotWatchers(_ fds: [Int32]) {
-        for fd in fds {
-            let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename], queue: .main)
-            src.setEventHandler {
-                MainActor.assumeIsolated { ClipboardHistory.shared.scheduleShotRescan() }
-            }
-            src.setCancelHandler { close(fd) }
-            src.resume()
-            dirWatchers.append(src)
-        }
-    }
-
-    /// Screenshots land as a temp file that is then renamed; coalesce the burst.
-    private func scheduleShotRescan() {
-        shotRescan?.cancel()
-        shotRescan = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            guard !Task.isCancelled else { return }
-            scanScreenshots(initial: false)
-        }
+        return newest?.url
     }
 
     private nonisolated static func screenshotDirs() -> [URL] {
@@ -706,7 +558,8 @@ final class ClipboardHistory {
     private func pruneRetention() {
         let cutoff = Date().addingTimeInterval(-Double(retentionDays) * 86400)
         entries.removeAll { e in
-            guard !e.pinned, e.at < cutoff else { return false }
+            // Screenshots collected by an earlier version go now; their files are the user's.
+            guard !e.pinned, e.kind == .shot || e.at < cutoff else { return false }
             removeFiles(e)
             thumbCache.removeValue(forKey: e.id)
             return true
@@ -723,13 +576,21 @@ final class ClipboardHistory {
         }
     }
 
-    private func load() {
-        guard let url = storeURL,
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([Entry].self, from: data)
-        else { return }
-        entries = Array(decoded.prefix(maxEntries))
-        knownShotPaths = Set(entries.compactMap { $0.kind == .shot ? $0.filePath : nil })
+    private nonisolated static func read(_ url: URL) -> [Entry] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        let saved = (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+        return saved.map { e in
+            guard e.kind == .shot, e.pinned else { return e }
+            return Entry(
+                id: "clip:\(UUID().uuidString)", kind: .file, text: nil, mediaFile: nil, thumbFile: e.thumbFile,
+                filePath: e.filePath, ocrText: e.ocrText, contentHash: e.contentHash, pinned: true, at: e.at
+            )
+        }
+    }
+
+    private func fill(_ saved: [Entry]) {
+        guard !saved.isEmpty else { return }
+        entries = Array(saved.prefix(maxEntries))
     }
 
     private func scheduleSave() {
@@ -769,36 +630,32 @@ final class ClipboardHistory {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    // ImageIO, not NSImage drawing: `lockFocus` is AppKit drawing and belongs on the main thread.
+
     nonisolated private static func makeThumb(from url: URL) -> NSImage? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return makeThumb(from: data)
+        guard let image = thumb(from: CGImageSourceCreateWithURL(url as CFURL, nil)) else { return nil }
+        // Pixels for a Retina screen; the row works in points.
+        return NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2))
     }
 
-    nonisolated private static func makeThumb(from data: Data) -> NSImage? {
-        guard let src = NSImage(data: data) else { return nil }
-        let maxEdge: CGFloat = 128
-        let size = src.size
-        guard size.width > 0, size.height > 0 else { return src }
-        let scale = min(1, maxEdge / max(size.width, size.height))
-        let target = NSSize(width: size.width * scale, height: size.height * scale)
-        let out = NSImage(size: target)
-        out.lockFocus()
-        src.draw(
-            in: NSRect(origin: .zero, size: target),
-            from: NSRect(origin: .zero, size: size),
-            operation: .copy,
-            fraction: 1
-        )
-        out.unlockFocus()
-        return out
+    nonisolated private static func thumb(from source: CGImageSource?) -> CGImage? {
+        guard let source else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 256,
+        ] as [CFString: Any] as CFDictionary)
     }
 
-    nonisolated private static func ocr(data: Data) -> String? {
-        guard let img = NSImage(data: data),
-              let tiff = img.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let cg = rep.cgImage
-        else { return nil }
+    nonisolated private static func writeJPEG(_ image: CGImage, to url: URL) {
+        guard let out = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return }
+        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.7] as [CFString: Any] as CFDictionary)
+        CGImageDestinationFinalize(out)
+    }
+
+    nonisolated private static func ocr(_ source: CGImageSource?) -> String? {
+        guard let source, let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .fast
         request.usesLanguageCorrection = false

@@ -361,6 +361,23 @@ check(Switcher.clampIndex(count: 4, selected: 2) == 2, "closing a window leaves 
 check(Switcher.clampIndex(count: 4, selected: 4) == 3, "closing the last window lands on the new last")
 check(Switcher.clampIndex(count: 0, selected: 0) == 0, "closing the only window leaves an empty list")
 
+do {
+    var keys = SwitchSession()
+    func key(_ code: UInt16, _ bits: UInt64, down: Bool = true) -> SwitcherAction {
+        keys.next(keyDown: down, keyCode: code, modifierBits: bits, shift: false, chords: chords)
+    }
+    check(key(48, alt) == .begin(.all) && key(48, alt) == .move(.next), "a second Tab moves before the overlay is drawn")
+    check(key(0, 0, down: false) == .commit && !keys.showing, "a quick release still focuses")
+    let first = keys.id
+    check(key(48, alt) == .begin(.all) && keys.id != first, "the next hold is a new session")
+    keys.end(first)
+    check(keys.showing, "closing the last overlay late does not end the new hold")
+    keys.end(keys.id)
+    check(key(13, 0) == .pass, "keys pass through once the overlay is gone")
+    keys.hold = false
+    check(key(48, alt) == .begin(.all) && key(13, 0) == .pass, "search mode opens the list and leaves typing alone")
+}
+
 // MARK: - Mode mark
 
 check(ModeMarks.mark(clicking: false, listId: nil, listTitle: nil, listIcon: nil)

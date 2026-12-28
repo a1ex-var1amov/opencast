@@ -249,7 +249,6 @@ enum Theme {
         "builtin:shortcuts": "keyboard.fill",
         "builtin:stay-awake": "cup.and.saucer.fill",
         "builtin:clipboard": "clipboard.fill",
-        "builtin:screenshots": "photo.on.rectangle.angled",
         "builtin:paste-latest-screenshot": "photo.badge.arrow.down.fill",
         "builtin:emoji": "face.smiling.fill",
         "builtin:notes": "note.text",

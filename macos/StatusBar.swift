@@ -126,8 +126,8 @@ final class OpenCastStatusBar: NSObject, NSMenuDelegate {
 
     /// `Alt+Space` → `⌥Space`; falls back when config is not ready yet.
     static func hotkeyLabel() -> String {
-        let general = Engine.call(["op": "configGet"])["general"] as? [String: Any]
-        let raw = (general?["hotkey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Not `configGet`: that reads the Keychain, and this runs while the menu opens.
+        let raw = (Engine.call(["op": "hotkey"])["hotkey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let raw, !raw.isEmpty else { return "⌥Space" }
         let parts = raw.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         var out = ""

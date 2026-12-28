@@ -175,12 +175,12 @@ pub struct ExecContext {
     pub variables: std::collections::BTreeMap<String, String>,
 }
 
+/// Rebuild the engine from the files on disk. Settings calls this on the main thread for
+/// every change, so it uses the cached app list; a Spotlight scan takes too long there.
 pub fn reload() -> String {
-    let apps = crate::apps_mac::discover();
-    let engine = std::sync::Arc::new(opencast_core::engine::Engine::load_with_apps(
-        &opencast_core::Config::config_dir(),
-        apps,
-    ));
+    let dir = opencast_core::Config::config_dir();
+    let apps = crate::apps_mac::discover_cached(&dir);
+    let engine = std::sync::Arc::new(opencast_core::engine::Engine::load_with_apps(&dir, apps));
     for p in crate::hotkeys::register(&engine) {
         eprintln!("opencast: {p}");
     }
@@ -406,7 +406,11 @@ pub async fn run_command(id: String, args: Vec<String>, ctx: ExecContext) -> Exe
                 output: AiOutput::Chat,
                 preset: None,
             },
-            Builtin::Reload => ExecResult::Toast { text: reload() },
+            Builtin::Reload => {
+                // Asked for by name: look for new apps too.
+                crate::apps_mac::refresh_cache(&config_dir);
+                ExecResult::Toast { text: reload() }
+            }
             Builtin::OpenConfig => done(apps::open_path(&config_dir.to_string_lossy())),
             Builtin::OpenScripts => {
                 let _ = std::fs::create_dir_all(&scripts_dir);
@@ -482,7 +486,6 @@ pub async fn run_command(id: String, args: Vec<String>, ctx: ExecContext) -> Exe
             | Builtin::Settings
             | Builtin::Shortcuts
             | Builtin::ClipboardHistory
-            | Builtin::SearchScreenshots
             | Builtin::PasteLatestScreenshot
             | Builtin::EmojiPicker
             | Builtin::Notes

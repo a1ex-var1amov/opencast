@@ -37,7 +37,6 @@ pub enum Builtin {
     QuitFrontApp,
     KillFrontApp,
     ClipboardHistory,
-    SearchScreenshots,
     PasteLatestScreenshot,
     ToggleDarkMode,
     VolumeUp,
@@ -235,13 +234,6 @@ const BUILTINS: &[(Builtin, &str, &str, &str, &[&str])] = &[
         "Clipboard History",
         "📋",
         &["clip", "clipboard", "paste", "cb", "history"],
-    ),
-    (
-        Builtin::SearchScreenshots,
-        "screenshots",
-        "Search Screenshots",
-        "🖼",
-        &["shots", "screenshot", "screenshots", "capture", "ocr"],
     ),
     (
         Builtin::PasteLatestScreenshot,
@@ -2924,7 +2916,6 @@ impl Engine {
                     Builtin::MySchedule => Plan::Ui("schedule"),
                     Builtin::Shortcuts => Plan::FillQuery("shortcut".into()),
                     Builtin::ClipboardHistory => Plan::FillQuery("clip".into()),
-                    Builtin::SearchScreenshots => Plan::FillQuery("shots".into()),
                     // Swift intercepts `builtin:paste-latest-screenshot` before execute.
                     Builtin::PasteLatestScreenshot => Plan::Hint(
                         "Paste Latest Screenshot runs from the launcher".into(),

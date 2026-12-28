@@ -212,10 +212,22 @@ final class SettingsState {
     var providerTestStatus = ""
 
     func load() {
-        // Synchronous: already on MainActor from show()/callers. A nested
-        // Task { @MainActor } was dropped on Tahoe, leaving About version empty
-        // and Settings toggles stuck on defaults.
-        let r = Engine.call(["op": "configGet"])
+        // Off the main thread: it reads the Keychain for each MCP server that signs in.
+        // GCD, not a Task: Tahoe dropped those, leaving the toggles stuck on defaults.
+        let edit = edits
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Engine.call(["op": "configGet"])
+            DispatchQueue.main.async {
+                // Something was changed here while it was read: the answer may be older than that.
+                if edit == self.edits { self.fill(r) } else { self.load() }
+            }
+        }
+    }
+
+    /// Bumped by every change made in this window.
+    @ObservationIgnored private var edits = 0
+
+    private func fill(_ r: [String: Any]) {
         general = r["general"] as? [String: Any] ?? [:]
         windowSwitcher = r["windowSwitcher"] as? [String: Any] ?? [:]
         providers = (r["providers"] as? [[String: Any]] ?? []).map {
@@ -252,8 +264,10 @@ final class SettingsState {
 
     func set(_ key: String, _ value: Any) {
         general[key] = value
+        edits += 1
         // Sync write — nested Task { @MainActor } was dropped on Tahoe, so
-        // toggles flipped in the UI but never reached config.toml.
+        // toggles flipped in the UI but never reached config.toml. The engine reloads
+        // with the cached app list, so this takes milliseconds.
         let r = Engine.call(["op": "configSet", "key": key, "value": value])
         status = (r["error"] as? String) ?? (r["text"] as? String ?? "Saved")
         if key == "hotkey" {
@@ -274,6 +288,7 @@ final class SettingsState {
     /// Writes `[window_switcher]`. The shortcuts stay in the config file.
     func setSwitcher(_ key: String, _ value: String) {
         windowSwitcher[key] = value
+        edits += 1
         let r = Engine.call(["op": "configSet", "table": "window_switcher", "key": key, "value": value])
         status = (r["error"] as? String) ?? (r["text"] as? String ?? "Saved")
         Task { @MainActor in Model.shared.refreshSettings() }

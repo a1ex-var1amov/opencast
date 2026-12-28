@@ -223,7 +223,7 @@ final class Model {
     /// Hotkey-problem flash — once per process when problems are non-empty.
     private var didFlashHotkeyProblem = false
     private var searchGen = 0
-    private var searchTask: Task<Void, Never>?
+    private var searchWork: DispatchWorkItem?
     private var fileSearchTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var resignObserver: NSObjectProtocol?
@@ -677,12 +677,11 @@ final class Model {
         launcher.invalidateShadow()
     }
 
-    /// - Parameter immediate: skip debounce and run on this turn (boot / Esc back).
-    ///   Typing keeps a short debounce. Engine.call stays on the main actor — Tahoe was
-    ///   dropping `Task.detached` results when a newer search cancelled the parent task.
-    func search(immediate: Bool = false) {
+    /// Every keystroke searches at once, off the main thread. A newer one cancels it, and
+    /// `searchGen` drops a result that still arrives late. The result comes back through GCD:
+    /// Tahoe was dropping `Task.detached` completions.
+    func search() {
         searchStarted = CFAbsoluteTimeGetCurrent()
-        lastDebounceMs = immediate ? 0 : 50
         if case .list(let command, _, let filter) = mode {
             if filter {
                 // Rows derive from `query`; nothing to fetch.
@@ -695,58 +694,59 @@ final class Model {
             return
         }
         fileSearchTask?.cancel()
-        searchTask?.cancel()
+        searchWork?.cancel()
         searchingFiles = false
         searchGen += 1
         let gen = searchGen
-        let run: @MainActor () -> Void = { [weak self] in
-            guard let self, gen == self.searchGen else { return }
-            let q = self.query
-            let result: [String: Any]
-            if Self.isPathQuery(q) {
-                result = Engine.call([
-                    "op": "listPath",
-                    "query": q.trimmingCharacters(in: .whitespaces),
-                    "hidden": self.showHiddenFiles,
-                ])
-            } else {
-                result = Engine.call(["op": "search", "query": q])
-            }
-            guard gen == self.searchGen else { return }
-            if let err = result["error"] as? String, !err.isEmpty {
-                self.flash("Search failed: \(err)", error: true, thenHide: false)
-            }
-            let raw = result["commands"] as? [[String: Any]] ?? []
-            let parsed = raw.compactMap(Command.init)
-            if parsed.isEmpty, q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let rawCount = raw.count
-                self.flash(
-                    rawCount == 0
-                        ? "Engine returned no commands"
-                        : "Engine sent \(rawCount) rows; panel decoded 0",
-                    error: true,
-                    thenHide: false
-                )
-            }
-            let merged = ClipboardHistory.shared.merge(into: parsed, query: q)
-            let windowIds = merged.filter { $0.kind == .window }.map(\.id)
-            if !windowIds.isEmpty {
-                WindowGlyphs.load(windowIds, portrait: self.windowTargetPortrait)
-            }
-            guard gen == self.searchGen else { return }
-            self.deliverSearch(merged, gen: gen)
-            if !Self.isPathQuery(q) {
-                self.scheduleFileSearch(query: q, inMenu: merged, gen: gen)
-            }
+        let work = Self.searchWork(query, hidden: showHiddenFiles, gen: gen)
+        searchWork = work
+        DispatchQueue.global(qos: .userInteractive).async(execute: work)
+    }
+
+    private struct Found: Sendable {
+        var commands: [Command]
+        /// Rows the engine sent; more than `commands` when some did not decode.
+        var sent: Int
+        var error: String?
+    }
+
+    private nonisolated static func searchWork(_ q: String, hidden: Bool, gen: Int) -> DispatchWorkItem {
+        DispatchWorkItem {
+            let found = find(q, hidden: hidden)
+            DispatchQueue.main.async { Model.shared.show(found, for: q, gen: gen) }
         }
-        if immediate {
-            run()
-            return
+    }
+
+    private nonisolated static func find(_ q: String, hidden: Bool) -> Found {
+        let result = isPathQuery(q)
+            ? Engine.call(["op": "listPath", "query": q.trimmingCharacters(in: .whitespaces), "hidden": hidden])
+            : Engine.call(["op": "search", "query": q])
+        let raw = result["commands"] as? [[String: Any]] ?? []
+        return Found(commands: raw.compactMap(Command.init), sent: raw.count, error: result["error"] as? String)
+    }
+
+    private func show(_ found: Found, for q: String, gen: Int) {
+        guard gen == searchGen else { return }
+        if let err = found.error, !err.isEmpty {
+            flash("Search failed: \(err)", error: true, thenHide: false)
         }
-        searchTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            guard !Task.isCancelled, gen == searchGen else { return }
-            run()
+        if found.commands.isEmpty, q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            flash(
+                found.sent == 0
+                    ? "Engine returned no commands"
+                    : "Engine sent \(found.sent) rows; panel decoded 0",
+                error: true,
+                thenHide: false
+            )
+        }
+        let merged = ClipboardHistory.shared.merge(into: found.commands, query: q)
+        let windowIds = merged.filter { $0.kind == .window }.map(\.id)
+        if !windowIds.isEmpty {
+            WindowGlyphs.load(windowIds, portrait: windowTargetPortrait)
+        }
+        deliverSearch(merged, gen: gen)
+        if !Self.isPathQuery(q) {
+            scheduleFileSearch(query: q, inMenu: merged, gen: gen)
         }
     }
 
@@ -822,8 +822,8 @@ final class Model {
     static func shouldSoftFileSearch(query: String, inMenu: [Command], threshold: Int = 3) -> Bool {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 3 else { return false }
-        // Clipboard / screenshots browse — mdfind is useless and slow.
-        if ClipboardHistory.isBrowseQuery(q) || ClipboardHistory.isShotsQuery(q) { return false }
+        // Clipboard browse — mdfind is useless and slow.
+        if ClipboardHistory.isBrowseQuery(q) { return false }
         if looksLikePathOrFile(q) { return true }
         let strong = inMenu.filter { cmd in
             switch cmd.kind {
@@ -1009,8 +1009,6 @@ final class Model {
     }
 
     private var searchStarted: CFAbsoluteTime = 0
-    /// 50 when the keystroke path slept before search; 0 for an immediate search.
-    private var lastDebounceMs = 0
     /// Generation whose rows are on screen. Lags `searchGen` while a search is in flight.
     private var deliveredGen = 0
     /// Return was pressed while the rows were stale: run the top hit when they land.
@@ -1050,7 +1048,7 @@ final class Model {
         guard gen == searchGen else { return }
         deliveredGen = gen
         let ms = Int((CFAbsoluteTimeGetCurrent() - searchStarted) * 1000)
-        Telemetry.sample("keystroke", ms: ms, budget: 16 + lastDebounceMs)
+        Telemetry.sample("keystroke", ms: ms, budget: 16)
         let missing = parsed.compactMap { command -> String? in
             guard command.kind == .app || command.kind == .file else { return nil }
             let path = command.kind == .app ? String(command.id.dropFirst(4)) : String(command.id.dropFirst(5))
@@ -1088,7 +1086,8 @@ final class Model {
                 arguments: [],
                 hotkey: nil
             ), at: 0)
-            if selected == 0, parsed.count > 1, !staying {
+            // Rows can land after a list or the actions opened; that highlight is not ours.
+            if case .search = mode, selected == 0, parsed.count > 1, !staying {
                 selected = 1
             }
         }
@@ -1101,6 +1100,7 @@ final class Model {
         noteContentChanged()
         if pendingReturn {
             pendingReturn = false
+            guard case .search = mode else { return }
             let i = parsed.first?.id == "warning:doctor" && parsed.count > 1 ? 1 : 0
             selected = i
             listStart = 0
@@ -1177,8 +1177,8 @@ final class Model {
         }
         if id == "builtin:paste-latest-screenshot" {
             busy = true
-            let ok = ClipboardHistory.shared.pasteLatestScreenshot() != nil
             Task.detached {
+                let ok = await ClipboardHistory.shared.copyLatestScreenshot()
                 if ok {
                     _ = Engine.call(["op": "pasteFront"])
                 }
@@ -1193,7 +1193,7 @@ final class Model {
             }
             return
         }
-        if id.hasPrefix("clip:") || id.hasPrefix("shot:") {
+        if id.hasPrefix("clip:") {
             busy = true
             let ok = ClipboardHistory.shared.restoreToPasteboard(id)
             let fallback = ok ? nil : ClipboardHistory.shared.text(for: id)
@@ -1235,13 +1235,9 @@ final class Model {
         busy = true
         var body: [String: Any] = ["op": "execute", "id": id, "args": args]
         if !variables.isEmpty { body["variables"] = variables }
-        if let app = previousApp {
-            body["frontApp"] = app.localizedName ?? ""
-            // AX read of the selection: instant, no clipboard juggling. Only AI commands use it.
-            if selection == nil, id.hasPrefix("ai:"), let text = WindowManager.selectedText(of: app) {
-                body["selection"] = text
-            }
-        }
+        if let app = previousApp { body["frontApp"] = app.localizedName ?? "" }
+        // AX read of the selection, no clipboard juggling. Only AI commands use it.
+        let readFrom = selection == nil && id.hasPrefix("ai:") ? previousApp?.processIdentifier : nil
         if let selection { body["selection"] = selection }
         body["displays"] = WindowManager.displaySignature()
         // Ranking learns which command you pick for what you typed.
@@ -1255,6 +1251,8 @@ final class Model {
         Task { @MainActor in
             let outcome = await withCheckedContinuation { (cont: CheckedContinuation<ExecOutcome, Never>) in
                 DispatchQueue.global(qos: .userInitiated).async {
+                    var request = request
+                    if let readFrom, let text = WindowManager.selectedText(pid: readFrom) { request["selection"] = text }
                     cont.resume(returning: ExecOutcome(Engine.call(request)))
                 }
             }
@@ -1641,7 +1639,7 @@ final class Model {
         mode = .search
         noteContentChanged()
         focusTick += 1
-        if ready { search(immediate: true) }
+        if ready { search() }
     }
 
     func pickProvider(_ id: String) {
@@ -1693,10 +1691,8 @@ final class Model {
             }
         }
         if mods.isEmpty, event.keyCode == 36 || event.keyCode == 76 {
-            // Only defer when a debounced search Task is actually in flight. Comparing
-            // gens alone left Return inert after immediate search (searchTask == nil
-            // but gens briefly disagreed) or when a detached execute had stuck `busy`.
-            let waiting = !isListMode && searchTask != nil && deliveredGen < searchGen && selected == 0
+            // The newest search always reports back, so a Return typed ahead of it can wait.
+            let waiting = !isListMode && deliveredGen < searchGen && selected == 0
             if waiting {
                 pendingReturn = true
             } else {
@@ -1982,20 +1978,42 @@ final class Model {
 
     /// Highlighting a window command outlines where the window will land.
     private func updateWindowPreview() {
-        if isListMode, case let (command, item)? = selectedListItem(), command.id == "local:arrange-window",
-           launcher?.isVisible == true, let i = Int(item.arg), arrangeShown.indices.contains(i),
-           let r = WindowManager.previewTarget(action: arrangeShown[i], app: previousApp) {
-            WindowPreview.shared.show(r)
-            return
-        }
-        guard !isListMode, launcher?.isVisible == true, rows.indices.contains(selected),
-              case .command(let command) = rows[selected], command.kind == .window,
-              let r = WindowManager.previewTarget(action: String(command.id.dropFirst("window:".count)), app: previousApp)
-        else {
+        previewGen += 1
+        guard let action = windowPreviewAction(), let app = previousApp else {
             WindowPreview.shared.hide()
             return
         }
-        WindowPreview.shared.show(r)
+        let gen = previewGen
+        let pid = app.processIdentifier
+        DispatchQueue.global(qos: .userInitiated).async {
+            let target = WindowManager.readTarget(pid: pid)
+            DispatchQueue.main.async {
+                let model = Model.shared
+                // The highlight moved on, or the panel closed, while the app answered.
+                guard gen == model.previewGen, model.launcher?.isVisible == true else { return }
+                if let window = target.window, let frame = target.frame,
+                   let r = WindowManager.previewTarget(action: action, window: window, current: frame) {
+                    WindowPreview.shared.show(r)
+                } else {
+                    WindowPreview.shared.hide()
+                }
+            }
+        }
+    }
+
+    private var previewGen = 0
+
+    /// The window command under the highlight, if any.
+    private func windowPreviewAction() -> String? {
+        guard launcher?.isVisible == true else { return nil }
+        if isListMode {
+            guard case let (command, item)? = selectedListItem(), command.id == "local:arrange-window",
+                  let i = Int(item.arg), arrangeShown.indices.contains(i) else { return nil }
+            return arrangeShown[i]
+        }
+        guard rows.indices.contains(selected), case .command(let command) = rows[selected], command.kind == .window
+        else { return nil }
+        return String(command.id.dropFirst("window:".count))
     }
 
     /// Window commands as a grid of region glyphs; the highlighted one is outlined on screen.
@@ -2235,7 +2253,7 @@ final class Model {
     /// Actions behind the ⌘K rows for the file currently shown.
     @ObservationIgnored var uaActions: [String: UAction] = [:]
 
-    static func isPathQuery(_ q: String) -> Bool {
+    nonisolated static func isPathQuery(_ q: String) -> Bool {
         let t = q.trimmingCharacters(in: .whitespaces)
         return t == "~" || t.hasPrefix("~/") || (t.hasPrefix("/") && !t.hasPrefix("//"))
     }
@@ -2579,11 +2597,11 @@ final class Model {
             previousApp = front
         }
         let app = previousApp
-        // AX read (main actor, fast); Finder's file selection needs AppleScript, off the main thread.
-        let text = app.flatMap { WindowManager.selectedText(of: $0) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pid = app?.processIdentifier
         let isFinder = app?.bundleIdentifier == "com.apple.finder"
         busy = true
         Task.detached {
+            let text = pid.flatMap { WindowManager.selectedText(pid: $0) }?.trimmingCharacters(in: .whitespacesAndNewlines)
             let files = (text?.isEmpty ?? true) && isFinder ? Model.finderSelection() : []
             await MainActor.run {
                 let m = Model.shared
@@ -3167,7 +3185,7 @@ final class Model {
     /// Registry commands can have global hotkeys; transient rows cannot.
     static func takesHotkey(_ id: String) -> Bool {
         let transient = [
-            "clip:", "shot:", "item:", "local:", "note:", "chat:", "emoji:", "file:", "bm:", "calc:",
+            "clip:", "item:", "local:", "note:", "chat:", "emoji:", "file:", "bm:", "calc:",
             "event:", "define:", "spell:", "quit:", "warning:", "key:", "prefix:", "shortcut:",
         ]
         return !transient.contains { id.hasPrefix($0) }
