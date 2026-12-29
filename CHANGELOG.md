@@ -13,8 +13,10 @@ first tag is in `git log`.
 - Dialogs and other non-standard windows come forward when picked, instead of whichever window the app used last.
 - When the front app has no window in the list, the highlight starts on the first window instead of skipping it.
 - Windows in view on another display are not marked "Space", and Control-Option-Tab finds the windows of a second display.
+- Click Text draws its highlights on the words again when another display reaches higher than the main one. They were drawn too high, often off the screen, with the dashed line running past the top edge.
 
 ### Changed
+- Click Text starts on the closest match: the exact label first, then labels that start with what you typed, then a word inside a label, then the rest. It used to start on whichever came first on the screen, such as the address bar.
 - A quick tap switches back without the overlay flashing up. It appears after a tenth of a second.
 
 ## 0.2.26

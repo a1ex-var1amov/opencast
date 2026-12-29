@@ -83,13 +83,14 @@ extension Model {
         guard let seek else { return }
         clicking = true
         seekScan = scan
-        let anchor = NSScreen.screens.max(by: { $0.frame.maxY < $1.frame.maxY }) ?? NSScreen.main!
-        let x = scan.monitor.x
-        let y = anchor.frame.maxY - scan.monitor.y - scan.monitor.h
-        seek.setFrame(NSRect(x: x, y: y, width: scan.monitor.w, height: scan.monitor.h), display: true)
+        let m = scan.monitor
+        // Measured from the main display's top edge, not the highest one's: with a taller
+        // display beside it, that drew every highlight too high.
+        let frame = WindowManager.Rect(x: m.x, y: m.y, w: m.w, h: m.h).appKitFrame
+        seek.setFrame(frame, display: true)
         // The line starts under the search field when it is on this display.
-        if let f = launcher?.frame, f.midX >= x, f.midX <= x + scan.monitor.w, f.minY >= y, f.minY <= y + scan.monitor.h {
-            seekLeaderFrom = CGPoint(x: f.midX - x, y: y + scan.monitor.h - f.minY)
+        if let f = launcher?.frame, frame.contains(CGPoint(x: f.midX, y: f.minY)) {
+            seekLeaderFrom = CGPoint(x: f.midX - frame.minX, y: frame.maxY - f.minY)
         } else {
             seekLeaderFrom = nil
         }
