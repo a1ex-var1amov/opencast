@@ -301,9 +301,13 @@ check(!Switcher.worthShowing(autofill), "a password popover is not a window")
 let offscreen = SwitchWindow(id: 29, pid: front, title: "Spotify Premium", space: 2, screen: 1, minimized: false, hidden: false, layer: 0, rank: 0, width: 1440, height: 948, onscreen: false)
 check(!Switcher.worthShowing(offscreen), "a window on another Space is not on this screen")
 check(!Switcher.visible([strip, dot, placeholder, real], base).map(\.id).contains(20), "the switcher list drops menu-bar strips")
-check(Switcher.startIndex(count: 0) == 0, "an empty list has nowhere to start")
-check(Switcher.startIndex(count: 1) == 0, "one window is highlighted itself")
-check(Switcher.startIndex(count: 5) == 1, "the highlight starts on the previous window")
+check(Switcher.startIndex([], frontPid: front) == 0, "an empty list has nowhere to start")
+check(Switcher.startIndex([win(1, front, rank: 0)], frontPid: front) == 0, "one window is highlighted itself")
+check(Switcher.startIndex(all, frontPid: front) == 1, "the highlight starts on the previous window")
+check(Switcher.startIndex([win(2, 8, rank: 0), win(7, 9, rank: 1)], frontPid: front) == 0,
+      "with no window of the front app at the head, the first one is the previous window")
+check(Switcher.startIndex([win(4, front, minimized: true, rank: 0), win(9, front, minimized: true, rank: 1)], frontPid: front) == 0,
+      "with only minimized windows the first is highlighted")
 
 check(Switcher.columns(style: "thumbnails", count: 9) == 4, "thumbnails wrap at four columns")
 check(Switcher.columns(style: "thumbnails", count: 2) == 2, "a short thumbnail list does not pad out to four columns")
@@ -317,12 +321,11 @@ check(Switcher.move(count: 3, columns: 3, from: 1, step: .down) == 1, "up and do
 check(Switcher.move(count: 0, columns: 4, from: 0, step: .next) == 0, "an empty list does not move")
 
 let minimized = win(4, front, space: nil, screen: nil, minimized: true, rank: 0)
-check(Switcher.badge(minimized, activeSpace: 1) == "Minimized", "minimized is the badge when there is no picture")
+check(Switcher.badge(minimized) == "Minimized", "minimized is the badge when there is no picture")
 let hidden = win(6, 8, space: 2, screen: 1, hidden: true, rank: 0)
-check(Switcher.badge(hidden, activeSpace: 1) == "Hidden", "hidden wins over another space")
+check(Switcher.badge(hidden) == "Hidden", "a hidden app is badged")
 let elsewhere = win(2, 8, space: 2, screen: 1, rank: 0)
-check(Switcher.badge(elsewhere, activeSpace: 1) == "Space", "another space is badged")
-check(Switcher.badge(win(1, front, rank: 0), activeSpace: 1) == nil, "the current space has no badge")
+check(Switcher.badge(elsewhere) == nil, "a window in view on another display has no badge")
 
 let alt: UInt64 = 1 << 19
 let chords: [(String, SwitchSet)] = [("Alt+Tab", .all), ("Alt+`", .app), ("Ctrl+Alt+Tab", .space)]
@@ -368,6 +371,13 @@ do {
     }
     check(key(48, alt) == .begin(.all) && key(48, alt) == .move(.next), "a second Tab moves before the overlay is drawn")
     check(key(0, 0, down: false) == .commit && !keys.showing, "a quick release still focuses")
+    check(key(50, alt) == .begin(.app) && key(50, alt) == .move(.next), "the key that opened the front app's windows moves on")
+    check(keys.next(keyDown: true, keyCode: 50, modifierBits: alt | 1 << 17, shift: true, chords: chords) == .move(.previous),
+          "Shift with that key moves back")
+    check(key(48, alt) == .move(.next), "Tab still moves there")
+    check(key(0, 0, down: false) == .commit, "releasing Option focuses")
+    check(key(48, alt) == .begin(.all) && key(50, alt) == .swallow, "another shortcut's key does nothing")
+    check(key(53, alt) == .cancel, "Escape cancels")
     let first = keys.id
     check(key(48, alt) == .begin(.all) && keys.id != first, "the next hold is a new session")
     keys.end(first)

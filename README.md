@@ -211,7 +211,8 @@ Layout** places each app as soon as its first window appears.
 
 **Window switcher.** Hold Option-Tab for every window, Option-` for the front
 app, Control-Option-Tab for this Space, and Control-Option-` for the screen
-under the pointer. Tab or Shift-Tab moves, release focuses, Escape cancels.
+under the pointer. Tab, or the key that opened it, moves; Shift moves back.
+Release focuses, Escape cancels. A quick tap switches back without the overlay.
 W closes, M minimizes, Q quits. Command-Tab still switches apps. Settings → General → Windows chooses Hold or
 Search, Thumbnails, Icons, or Titles, and the four chords. The same keys live
 in `[window_switcher]`. Search opens the list in the launcher instead of the

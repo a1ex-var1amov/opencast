@@ -377,17 +377,22 @@ enum WindowManager {
     }
 
     nonisolated private static func allWindows(pid: pid_t) -> [AXUIElement] {
-        let app = ax(pid)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let list = value as? [AXUIElement]
-        else { return [] }
-        return list.map(timed).filter { w in
+        everyWindow(pid: pid).filter { w in
             var role: CFTypeRef?
             AXUIElementCopyAttributeValue(w, kAXSubroleAttribute as CFString, &role)
             let sub = role as? String
             return sub == nil || sub == kAXStandardWindowSubrole as String
         }
+    }
+
+    /// Dialogs and custom window kinds included.
+    nonisolated private static func everyWindow(pid: pid_t) -> [AXUIElement] {
+        let app = ax(pid)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let list = value as? [AXUIElement]
+        else { return [] }
+        return list.map(timed)
     }
 
     nonisolated private static func frame(of window: AXUIElement) -> Rect? {
@@ -479,9 +484,15 @@ enum WindowManager {
         return (value as? Bool) ?? false
     }
 
-    /// Standard windows of one app, for the switcher. A hung app returns within the AX timeout.
-    static func switcherWindows(pid: pid_t) -> [(element: AXUIElement, title: String, minimized: Bool, frame: Rect?)] {
-        allWindows(pid: pid).map { w in (w, title(of: w), isMinimized(w), frame(of: w)) }
+    /// Windows of one app, for the switcher. A window it shows but cannot find here could
+    /// not be raised, so dialogs count. A hung app returns within the AX timeout.
+    static func switcherWindows(pid: pid_t) -> [(element: AXUIElement, title: String, minimized: Bool)] {
+        everyWindow(pid: pid).map { w in (w, title(of: w), isMinimized(w)) }
+    }
+
+    /// The window its app brings forward when the app is activated.
+    static func makeMain(_ window: AXUIElement) {
+        AXUIElementSetAttributeValue(timed(window), kAXMainAttribute as CFString, kCFBooleanTrue)
     }
 
     /// Unminimize and raise. The caller activates the app.

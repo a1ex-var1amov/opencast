@@ -94,14 +94,24 @@ enum Spaces {
         return value == 0 ? nil : UInt64(value)
     }
 
-    private static func rawSpaces() -> [[String: Any]] {
+    /// The spaces of each display. One entry when displays share their spaces.
+    private static func displaySpaces() -> [[[String: Any]]] {
         guard let c = cid(), let fn = sym(sky, "SLSCopyManagedDisplaySpaces", FnCopyDisplays.self),
-              let displays = fn(c)?.takeRetainedValue() as? NSArray,
-              let first = displays.firstObject as? NSDictionary,
-              let spaces = first["Spaces"] as? [[String: Any]]
+              let displays = fn(c)?.takeRetainedValue() as? [[String: Any]]
         else { return [] }
-        // One entry per display; the first is the one Mission Control arrows move.
-        return spaces
+        return displays.compactMap { $0["Spaces"] as? [[String: Any]] }
+    }
+
+    /// The spaces of the display in use. With separate spaces per display, the active one
+    /// can belong to any display, and looking only at the first one loses it.
+    private static func rawSpaces() -> [[String: Any]] {
+        let displays = displaySpaces()
+        let active = activeMid()
+        return displays.first { $0.contains { mid(of: $0) == active } } ?? displays.first ?? []
+    }
+
+    private static func mid(of space: [String: Any]) -> UInt64? {
+        ((space["ManagedSpaceID"] ?? space["id64"]) as? NSNumber)?.uint64Value
     }
 
     /// Window owners per space, from SkyLight's window lists.
@@ -128,11 +138,11 @@ enum Spaces {
         return out
     }
 
-    /// CG window id → the space's ManagedSpaceID. A window SkyLight does not list has no entry.
+    /// CG window id → the space's ManagedSpaceID, on every display. A window SkyLight does not list has no entry.
     static func spaceByWindow() -> [UInt32: UInt64] {
         guard let c = cid(), let fn = sym(sky, "SLSCopyWindowsWithOptionsAndTags", FnWindowsInSpace.self) else { return [:] }
         var out: [UInt32: UInt64] = [:]
-        for space in rawSpaces() {
+        for space in displaySpaces().joined() {
             let id64 = (space["id64"] as? NSNumber)?.uint64Value ?? 0
             let mid = (space["ManagedSpaceID"] as? NSNumber)?.uint64Value ?? id64
             guard id64 != 0 else { continue }
