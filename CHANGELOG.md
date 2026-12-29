@@ -4,7 +4,7 @@ Roughly [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 git tags and match `Cargo.toml` plus `macos/Info.plist`. History before the
 first tag is in `git log`.
 
-## Unreleased
+## 0.2.27
 
 ### Fixed
 - Switching to a window on a second display no longer stops with "the current space is not where we thought it was". The switcher no longer swipes between Spaces; every window it lists is already in view or minimized. **Switch Space** and the move-to-Space commands now use the display you are working on instead of always the first one.
