@@ -68,23 +68,19 @@ func charX(_ hit: SeekHit, _ i: Int) -> CGFloat {
     return hit.x + (hit.w / n) * CGFloat(i)
 }
 
-/// One span per matching control. Highlight is the whole hit; Return presses that element.
+/// One span per matching control, best match first. Highlight is the whole hit; Return presses that element.
 func matchSpans(scan: SeekScan, query: String) -> [SeekSpan] {
-    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if needle.isEmpty { return [] }
-    var out: [SeekSpan] = []
-    for (hi, hit) in scan.hits.enumerated() {
-        guard hit.label.lowercased().contains(needle) else { continue }
-        out.append(SeekSpan(
-            id: out.count,
+    SeekMatch.order(scan.hits.map(\.label), query: query).enumerated().map { id, hi in
+        let hit = scan.hits[hi]
+        return SeekSpan(
+            id: id,
             hitIndex: hi,
             x: hit.x - scan.monitor.x,
             y: hit.y - scan.monitor.y,
             w: max(hit.w, 4),
             h: max(hit.h, 4)
-        ))
+        )
     }
-    return out
 }
 
 func seekSpanCheck() {

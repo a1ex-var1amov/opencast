@@ -444,6 +444,19 @@ do {
           "IslandPanel applies the capture-visibility policy")
 }
 
+// MARK: - Click Text match order
+
+do {
+    let labels = ["mail.example.com/#inbox", "Outbox and inbox rules", "Inbox (4) - Mail", "Sent", "Inbox"]
+    check(SeekMatch.order(labels, query: " inbox ") == [4, 2, 1, 0],
+          "Click Text: whole label, then its start, then a word, then inside an address")
+    check(SeekMatch.order(["Save as", "Save", "save"], query: "SAVE") == [1, 2, 0],
+          "Click Text: equal matches keep the scan's order")
+    check(SeekMatch.order(["preset set"], query: "set") == [0], "Click Text: a label with two matches is one target")
+    check(SeekMatch.order(labels, query: "  ").isEmpty && SeekMatch.order(labels, query: "zzz").isEmpty,
+          "Click Text: nothing typed or nothing found matches nothing")
+}
+
 // MARK: - Toast key semantics (N-1, N-2) — Model lives in AppKit; verify by hand
 // Scenario 1: permission error toast up → type "slack" → Return opens Slack (not Settings).
 // Scenario 2: "Copied" toast up → Esc dismisses toast and also clears/hides as usual (one keypress).

@@ -41,8 +41,8 @@ the core is portable.
 - **Hyper key** (Superkey-style): `hyperkey = true` makes Caps Lock send
   ⌃⌥⌘⇧ while held and open the launcher when tapped; `Hyper+X` works in
   `[[hotkeys]]`.
-- **Click Text** (Superkey's Seek): type what you see in the front window and
-  OpenCast clicks it, via on-device OCR. Needs the Screen Recording permission.
+- **Click Text** (Superkey's Seek): type what you see on the display
+  under the pointer and OpenCast clicks it. Needs the Accessibility permission.
 - **MCP tools**: add `[[mcp_servers]]` and every server's tools become
   launcher commands *and* tools the AI chat can call (with your approval) —
   thousands of integrations, no extension store needed. Servers that advertise
@@ -99,8 +99,8 @@ and asks for the rest. Each one is only needed by the features listed:
 
 | Permission | Used by |
 | --- | --- |
-| Accessibility | window management and layouts, AI on selected text, paste, snippet expansion, menu search |
-| Screen Recording | Click Text, attaching screen text to a chat |
+| Accessibility | window management and layouts, AI on selected text, paste, snippet expansion, menu search, Click Text |
+| Screen Recording | attaching screen text to a chat |
 | Calendars | My Schedule, the next-meeting row |
 | Microphone + Speech Recognition | dictation |
 | Location | Stay Awake triggers on a Wi-Fi network (macOS hides the network name without it; OpenCast does not read your position) |
@@ -225,14 +225,12 @@ launcher. OpenCast remaps Caps Lock with `hidutil` on launch and undoes it on
 *Quit OpenCast*. The bundled *Use Caps Lock as Launcher Key* script is the
 hyper-less version: Caps Lock → F18, then `hotkey = "F18"`.
 
-*Click Text* is Superkey's Seek: it reads the screen with macOS's on-device
-OCR and overlays a search pill — type what you see, every match is
-highlighted (a dashed line leads from the search field to the current one),
-`;` or Tab cycles, Enter clicks, Esc cancels. Bind it to
-`Hyper+C`. The first run asks for the Screen Recording permission. If you
-build OpenCast yourself, macOS drops that one permission after every rebuild
-(it is tied to the exact binary): toggle OpenCast off and on under Screen
-Recording and relaunch.
+*Click Text* is Superkey's Seek: it reads the labels of the windows you can
+see on the display under the pointer through macOS Accessibility and overlays
+a search pill. Type what you see: every match is highlighted, starting with the
+closest one (a dashed line leads to it from the search field). `;` or Tab
+cycles, Enter clicks, Esc cancels. Bind it to `Hyper+C`. It needs the
+Accessibility permission and takes no screenshot.
 
 ## Configuring providers
 
