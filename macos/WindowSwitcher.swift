@@ -247,7 +247,7 @@ final class WindowSwitcher {
         let list = gather(filter)
         windows = list
         byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        selected = Switcher.startIndex(count: list.count)
+        selected = Switcher.startIndex(list.map(\.info), frontPid: filter.frontPid)
         images = [:]
         if openMode == "search" {
             showSearch()
@@ -255,9 +255,15 @@ final class WindowSwitcher {
         }
         self.session = session
         showing = true
-        showOverlay()
-        if style == "thumbnails" { loadPictures() }
+        // A quick tap switches back without the overlay flashing up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.overlayDelay) { [weak self] in
+            guard let self, self.showing, self.session == session else { return }
+            self.showOverlay()
+            if self.style == "thumbnails" { self.loadPictures() }
+        }
     }
+
+    private static let overlayDelay = 0.1
 
     private func frontPid() -> Int32 {
         let me = ProcessInfo.processInfo.processIdentifier
@@ -293,7 +299,7 @@ final class WindowSwitcher {
             },
             options: options
         )
-        model.selected = Switcher.startIndex(count: items.count)
+        model.selected = selected
         if style == "thumbnails" { loadPictures() }
     }
 
@@ -320,14 +326,10 @@ final class WindowSwitcher {
     private func cancel() { hideOverlay() }
 
     private func focus(_ w: LiveWindow) {
-        if let space = w.info.space, let active = Spaces.activeMid(), space != active,
-           let info = Spaces.list().first(where: { $0.mid == space }) {
-            do { try Spaces.switchTo(info) } catch {
-                Model.shared.show()
-                Model.shared.flash("\(error)", error: true, thenHide: false)
-                return
-            }
-        }
+        // Every window listed is in view on some display, or minimized and opens by itself,
+        // so there is no Space to switch to first. Main before activating: the app then
+        // comes forward with this window, not with the one it used last.
+        if let element = w.element { WindowManager.makeMain(element) }
         NSRunningApplication(processIdentifier: w.info.pid)?.activate()
         if let element = w.element { WindowManager.focusWindow(element) }
     }
@@ -372,11 +374,20 @@ final class WindowSwitcher {
     // MARK: Windows
 
     private func gather(_ filter: SwitchFilter) -> [LiveWindow] {
-        let rows = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []
+        // Only the on-screen list is promised front to back, so it sets the order.
+        func list(_ option: CGWindowListOption) -> [[String: Any]] {
+            (CGWindowListCopyWindowInfo(option, kCGNullWindowID) as? [[String: Any]]) ?? []
+        }
+        func number(_ row: [String: Any]) -> UInt32 { (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0 }
+        let onscreenRows = list(.optionOnScreenOnly)
+        let inView = Set(onscreenRows.map(number))
+        let rows = onscreenRows + list(.optionAll).filter { !inView.contains(number($0)) }
         var pids = Set<Int32>()
         for row in rows {
             let layer = (row[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
             let pid = (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? 0
+            // The front app's list needs no answer from the other apps.
+            if filter.set == .app, pid != filter.frontPid { continue }
             if layer == 0, pid != 0, pid != filter.ourPid { pids.insert(pid) }
         }
         let axPids = Set(NSWorkspace.shared.runningApplications.filter {
@@ -390,7 +401,6 @@ final class WindowSwitcher {
             }
         }
         let spaces = Spaces.spaceByWindow()
-        let active = filter.activeSpace
         var apps: [Int32: (name: String, path: String?, hidden: Bool, icon: NSImage?)] = [:]
         func app(_ pid: Int32) -> (name: String, path: String?, hidden: Bool, icon: NSImage?) {
             if let cached = apps[pid] { return cached }
@@ -409,7 +419,7 @@ final class WindowSwitcher {
         for row in rows {
             let layer = (row[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
             let pid = (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? 0
-            let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0
+            let id = number(row)
             let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
             guard layer == 0, pid != 0, id != 0, alpha > 0 else { continue }
             let axInfo = ax[id]
@@ -447,7 +457,7 @@ final class WindowSwitcher {
             return LiveWindow(
                 info: info, app: more?.app ?? "Window", bundlePath: more?.path ?? nil,
                 element: more?.element ?? nil, icon: more?.icon ?? nil,
-                badge: Switcher.badge(info, activeSpace: active)
+                badge: Switcher.badge(info)
             )
         }
     }

@@ -4,6 +4,19 @@ Roughly [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 git tags and match `Cargo.toml` plus `macos/Info.plist`. History before the
 first tag is in `git log`.
 
+## Unreleased
+
+### Fixed
+- Switching to a window on a second display no longer stops with "the current space is not where we thought it was". The switcher no longer swipes between Spaces; every window it lists is already in view or minimized. **Switch Space** and the move-to-Space commands now use the display you are working on instead of always the first one.
+- The front app's windows (Option-`) move on when you press ` again. Only Tab did, so pressing ` twice stayed on the same window. Shift moves back.
+- The switcher lists windows most recent first. It used a window list macOS gives in no promised order, so the highlight could start on the wrong window.
+- Dialogs and other non-standard windows come forward when picked, instead of whichever window the app used last.
+- When the front app has no window in the list, the highlight starts on the first window instead of skipping it.
+- Windows in view on another display are not marked "Space", and Control-Option-Tab finds the windows of a second display.
+
+### Changed
+- A quick tap switches back without the overlay flashing up. It appears after a tenth of a second.
+
 ## 0.2.26
 
 ### Removed

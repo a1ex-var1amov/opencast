@@ -660,7 +660,7 @@ private struct GeneralPane: View {
             ChordField(title: "Front app", keyName: "app", fallback: "Alt+`", state: state)
             ChordField(title: "Active Space", keyName: "space", fallback: "Ctrl+Alt+Tab", state: state)
             ChordField(title: "Screen under the pointer", keyName: "screen", fallback: "Ctrl+Alt+`", state: state)
-            Text("Hold the shortcut, Tab to move, release to focus. Command+Tab still switches apps. W closes, M minimizes, Q quits, Escape cancels. Return in a field saves it. A chord that matches the launcher hotkey is skipped.")
+            Text("Hold the shortcut, press its key again or Tab to move (Shift moves back), release to focus. Command+Tab still switches apps. W closes, M minimizes, Q quits, Escape cancels. Return in a field saves it. A chord that matches the launcher hotkey is skipped.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         PaneSection(title: "Snippets") {

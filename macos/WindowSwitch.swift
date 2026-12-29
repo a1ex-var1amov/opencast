@@ -45,6 +45,8 @@ struct SwitchSession {
     private(set) var id = 0
     private(set) var showing = false
     private var holdBits: UInt64 = 0
+    /// The key that opened this hold. Pressing it again moves on, like Tab.
+    private var openKey: UInt16 = 48
     /// Hold mode. Search mode opens the launcher list and leaves the keys alone.
     var hold = true
 
@@ -52,7 +54,7 @@ struct SwitchSession {
         keyDown: Bool, keyCode: UInt16, modifierBits: UInt64, shift: Bool, chords: [(String, SwitchSet)]
     ) -> SwitcherAction {
         let action = Switcher.action(
-            showing: showing, holdBits: holdBits, keyDown: keyDown, keyCode: keyCode,
+            showing: showing, holdBits: holdBits, openKey: openKey, keyDown: keyDown, keyCode: keyCode,
             modifierBits: modifierBits, shift: shift, chords: chords
         )
         switch action {
@@ -60,6 +62,7 @@ struct SwitchSession {
             id += 1
             if hold, let spec = chords.first(where: { $0.1 == set })?.0 {
                 showing = true
+                openKey = keyCode
                 holdBits = HotkeyChord.modifierBits(of: spec)
             }
         case .commit, .cancel, .yield: end(id)
@@ -115,10 +118,12 @@ enum Switcher {
         return true
     }
 
-    /// The previously focused window, so one step switches back. The only window
-    /// when there is just one. 0 when there are none.
-    static func startIndex(count: Int) -> Int {
-        count > 1 ? 1 : 0
+    /// The previously focused window, so one step switches back. The first window when
+    /// the front app has none at the head of the list (its windows are minimized, or on
+    /// another screen): that one is already the previous window.
+    static func startIndex(_ windows: [SwitchWindow], frontPid: Int32) -> Int {
+        guard windows.count > 1, let first = windows.first else { return 0 }
+        return first.pid == frontPid && !first.minimized ? 1 : 0
     }
 
     /// Columns for a style. Thumbnails wrap at 4, and a shorter list uses only the
@@ -153,12 +158,12 @@ enum Switcher {
         return min(max(selected, 0), count - 1)
     }
 
-    /// Hold: Tab, arrows, W, M, Q, Escape, and releasing the modifiers.
+    /// Hold: Tab or the key that opened it, arrows, W, M, Q, Escape, and releasing the modifiers.
     /// Command is never taken: Cmd+Tab stays the app switcher.
     /// Closed: a matching key-down opens that set. Anything else is left alone,
     /// including W, M, and Q, so search mode can type them.
     static func action(
-        showing: Bool, holdBits: UInt64, keyDown: Bool, keyCode: UInt16,
+        showing: Bool, holdBits: UInt64, openKey: UInt16 = 48, keyDown: Bool, keyCode: UInt16,
         modifierBits: UInt64, shift: Bool, chords: [(String, SwitchSet)]
     ) -> SwitcherAction {
         // Same bit HotkeyChord uses for Command.
@@ -173,7 +178,7 @@ enum Switcher {
             // A missed key-up must not keep swallowing the keyboard.
             if !held { return .commit }
             if keyCode == 53 { return .cancel }
-            if keyCode == 48 { return .move(shift ? .previous : .next) }
+            if keyCode == 48 || keyCode == openKey { return .move(shift ? .previous : .next) }
             switch keyCode {
             case 123: return .move(.left)
             case 124: return .move(.right)
@@ -191,11 +196,11 @@ enum Switcher {
         return .begin(hit.1)
     }
 
-    /// Why a cell has no picture. Minimized wins, then hidden, then another Space.
-    static func badge(_ window: SwitchWindow, activeSpace: UInt64) -> String? {
+    /// Why a window is not in view. Minimized wins, then hidden. A window on another
+    /// display is in view, though its Space is not the active one.
+    static func badge(_ window: SwitchWindow) -> String? {
         if window.minimized { return "Minimized" }
         if window.hidden { return "Hidden" }
-        if let space = window.space, space != activeSpace { return "Space" }
         return nil
     }
 
